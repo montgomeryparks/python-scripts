@@ -93,9 +93,12 @@ def validate_excel_schema(xlsx_path: str) -> tuple[list[str], list[str]]:
     except (OSError, ValueError, RuntimeError) as e:
         return [f"[{file_name}] Could not read Excel workbook: {e}"], []
 
-    sheet_names_str = [str(s) for s in excel_file.sheet_names]
+    try:
+        sheet_names_str = [str(s) for s in excel_file.sheet_names]
+    finally:
+        excel_file.close()
     actual_sheets = set(sheet_names_str)
-    missing_sheets = set(REQUIRED_SCHEMA.keys()) - actual_sheets
+    missing_sheets = {"PhysChem", "Rhab"} - actual_sheets
 
     if missing_sheets:
         errors.append(
@@ -399,6 +402,48 @@ class ImportBioMonDEPExcel:
                     SELECT * FROM read_xlsx('{safe_target_file}', sheet='Rhab', all_varchar=true);
                 """)
 
+                workbook = pd.ExcelFile(target_file)
+                try:
+                    sheet_names = {str(sheet_name) for sheet_name in workbook.sheet_names}
+                finally:
+                    workbook.close()
+
+                benthics_insert = ""
+                if "Benthics" in sheet_names:
+                    benthics_insert = f"""
+                    INSERT INTO raw_benthics_counts
+                    SELECT
+                        '{base_name}' AS SOURCE_FILE
+                        , TRIM(STATION::VARCHAR) AS STATION
+                        , (CAST('1899-12-30' AS DATE) + CAST(FLOOR(TRY_CAST("DATE" AS DOUBLE)) AS INTEGER))::DATE AS VISIT_DATE
+                        , REPLACE(LOWER(TAXA::VARCHAR), 'none', 'no benthics observed') AS BC_TAXA
+                        , TRY_CAST(NULLIF("#INDVS", 'NULL') AS INTEGER) AS INDIVIDUALS
+                        , TRY_CAST(NULLIF(trays, 'NULL') AS INTEGER) AS TRAYS
+                        , TRY_CAST(NULLIF("#GRIDS", 'NULL') AS INTEGER) AS GRIDS
+                    FROM read_xlsx('{safe_target_file}', sheet='Benthics', all_varchar=true);
+                    """
+
+                fish_insert = ""
+                if "Fish" in sheet_names:
+                    fish_insert = f"""
+                    INSERT INTO raw_fish_counts
+                    SELECT
+                        '{base_name}' AS SOURCE_FILE
+                        , TRIM(STATION::VARCHAR) AS STATION
+                        , (CAST('1899-12-30' AS DATE) + CAST(FLOOR(TRY_CAST(SAMPLE_DATE AS DOUBLE)) AS INTEGER))::DATE AS VISIT_DATE
+                        , LOWER(SPECIES::VARCHAR) AS FC_SPECIES
+                        , TRY_CAST(NULLIF(PASS1, 'NULL') AS INTEGER) AS PASS_1
+                        , TRY_CAST(NULLIF(PASS2, 'NULL') AS INTEGER) AS PASS_2
+                        , TRY_CAST(NULLIF(PASS1, 'NULL') AS INTEGER) + TRY_CAST(NULLIF(PASS2, 'NULL') AS INTEGER) AS TOTAL_COUNT
+                        , TRY_CAST(NULLIF(ANOMALIES, 'NULL') AS INTEGER) AS TOTAL_ANOMALIES
+                        , CASE
+                            WHEN ANOMALIES_TYPE::VARCHAR = 'NULL' THEN NULL
+                            ELSE UPPER(ANOMALIES_TYPE::VARCHAR)
+                        END AS ANOMALIES
+                        , ROW_NUMBER() OVER () AS row_num
+                    FROM read_xlsx('{safe_target_file}', sheet='Fish', all_varchar=true);
+                    """
+
                 pc_cols = {
                     r[1].upper()
                     for r in con.execute(
@@ -422,33 +467,8 @@ class ImportBioMonDEPExcel:
                 )
 
                 con.execute(f"""
-                    INSERT INTO raw_benthics_counts
-                    SELECT
-                        '{base_name}' AS SOURCE_FILE
-                        , TRIM(STATION::VARCHAR) AS STATION
-                        , (CAST('1899-12-30' AS DATE) + CAST(FLOOR(TRY_CAST("DATE" AS DOUBLE)) AS INTEGER))::DATE AS VISIT_DATE
-                        , REPLACE(LOWER(TAXA::VARCHAR), 'none', 'no benthics observed') AS BC_TAXA
-                        , TRY_CAST(NULLIF("#INDVS", 'NULL') AS INTEGER) AS INDIVIDUALS
-                        , TRY_CAST(NULLIF(trays, 'NULL') AS INTEGER) AS TRAYS
-                        , TRY_CAST(NULLIF("#GRIDS", 'NULL') AS INTEGER) AS GRIDS
-                    FROM read_xlsx('{safe_target_file}', sheet='Benthics', all_varchar=true);
-
-                    INSERT INTO raw_fish_counts
-                    SELECT
-                        '{base_name}' AS SOURCE_FILE
-                        , TRIM(STATION::VARCHAR) AS STATION
-                        , (CAST('1899-12-30' AS DATE) + CAST(FLOOR(TRY_CAST(SAMPLE_DATE AS DOUBLE)) AS INTEGER))::DATE AS VISIT_DATE
-                        , LOWER(SPECIES::VARCHAR) AS FC_SPECIES
-                        , TRY_CAST(NULLIF(PASS1, 'NULL') AS INTEGER) AS PASS_1
-                        , TRY_CAST(NULLIF(PASS2, 'NULL') AS INTEGER) AS PASS_2
-                        , TRY_CAST(NULLIF(PASS1, 'NULL') AS INTEGER) + TRY_CAST(NULLIF(PASS2, 'NULL') AS INTEGER) AS TOTAL_COUNT
-                        , TRY_CAST(NULLIF(ANOMALIES, 'NULL') AS INTEGER) AS TOTAL_ANOMALIES
-                        , CASE
-                            WHEN ANOMALIES_TYPE::VARCHAR = 'NULL' THEN NULL
-                            ELSE UPPER(ANOMALIES_TYPE::VARCHAR)
-                        END AS ANOMALIES
-                        , ROW_NUMBER() OVER () AS row_num
-                    FROM read_xlsx('{safe_target_file}', sheet='Fish', all_varchar=true);
+                    {benthics_insert}
+                    {fish_insert}
 
                     INSERT INTO raw_phys_chem
                     SELECT
