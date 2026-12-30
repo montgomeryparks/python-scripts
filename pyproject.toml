@@ -4,12 +4,19 @@ version = "0.1.0"
 description = "Source scripts and custom Python toolboxes for Montgomery Parks"
 requires-python = ">=3.10"
 dependencies = [
+    "arcgis-pyt-packager",
     "duckdb",
     "openpyxl",
     "pandas",
     "requests",
     "urllib3",
 ]
+
+[tool.uv.workspace]
+members = ["packages/arcgis_pyt_packager"]
+
+[tool.uv.sources]
+arcgis-pyt-packager = { workspace = true }
 
 [dependency-groups]
 dev = [
@@ -19,7 +26,7 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = ["tests", "packages/arcgis_pyt_packager/tests"]
 pythonpath = ["."]
 addopts = "-ra"
 markers = [

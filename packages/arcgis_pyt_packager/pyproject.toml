@@ -1,0 +1,13 @@
+[project]
+name = "arcgis-pyt-packager"
+version = "0.1.0"
+description = "AST-based packager for ArcGIS Pro Python toolboxes"
+requires-python = ">=3.10"
+dependencies = []
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/arcgis_pyt_packager"]

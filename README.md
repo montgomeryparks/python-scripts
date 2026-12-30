@@ -34,6 +34,8 @@ This repository operates similarly to a web bundler for the ArcGIS toolboxes, wh
     │   └── utils/                 # Shared helper logic (math, parsing, API calls)
     │       └── data_conversion.py # Dynamically injected only into .pyt files that import it
     ├── tests/                     # PyTest integration tests using a dummy geodatabase
+    ├── packages/
+    │   └── arcgis_pyt_packager/   # Independent, locally packaged AST/.pyt build library
     ├── .vscode/                   # Pre-configured VS Code tasks for Conda and building
     ├── build_toolboxes.py         # The Python AST bundler script
     ├── requirements.txt           # Development dependencies (pytest, ruff, etc.)
