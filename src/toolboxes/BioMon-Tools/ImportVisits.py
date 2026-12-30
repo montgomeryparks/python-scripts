@@ -488,7 +488,12 @@ def _execute_duckdb(
     try:
         con.execute(sql)
     except duckdb.Error as exc:
-        raise ValueError(f"DuckDB failed during {stage}: {exc}") from exc
+        statement_preview = " ".join(sql.strip().split())
+        if len(statement_preview) > 1500:
+            statement_preview = statement_preview[:1500] + "..."
+        raise ValueError(
+            f"DuckDB failed during {stage}: {exc}\nGenerated SQL: {statement_preview}"
+        ) from exc
 
 
 class ImportVisits:
@@ -672,8 +677,25 @@ class ImportVisits:
                     """
                     COALESCE(
                         TRY_CAST(VISIT_DATE AS TIMESTAMP),
-                        CAST('1899-12-30' AS TIMESTAMP)
-                            + INTERVAL (CAST(FLOOR(TRY_CAST(VISIT_DATE AS DOUBLE)) AS INTEGER)) DAY
+                        TRY_CAST(
+                            TRY_STRPTIME(
+                                TRIM(VISIT_DATE::VARCHAR),
+                                '%m/%d/%Y'
+                            ) AS TIMESTAMP
+                        ),
+                        TRY_CAST(
+                            TRY_STRPTIME(
+                                TRIM(VISIT_DATE::VARCHAR),
+                                '%Y-%m-%d %H:%M:%S'
+                            ) AS TIMESTAMP
+                        ),
+                        TRY_CAST(
+                            CAST('1899-12-30' AS DATE)
+                            + TRY_CAST(
+                                FLOOR(TRY_CAST(VISIT_DATE AS DOUBLE))
+                                AS INTEGER
+                            ) AS TIMESTAMP
+                        )
                     ) + INTERVAL 12 HOUR AS VISIT_DATE
                     """,
                     "UPPER(TRIM(VISIT_TYPE::VARCHAR)) AS VISIT_TYPE",
