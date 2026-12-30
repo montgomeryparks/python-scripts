@@ -147,6 +147,26 @@ ALLOWED_FIELDS = {
 
 VISIT_TYPES = {"BIB", "BIF", "HAB", "OTH", "NSA"}
 SAMPLEABLE_VALUES = {"S", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10"}
+SAMPLEABLE_LABEL_TO_CODE = {
+    "sampleable": "S",
+    "dry streambed": "1",
+    "too deep": "2",
+    "marsh, no defined channel": "3",
+    "excessive vegetatio": "4",
+    "impoundment": "5",
+    "tidally influenced": "6",
+    "permission denied": "7",
+    "unsafe": "8",
+    "beaver": "9",
+    "other": "10",
+}
+
+SAMPLE_STATUS_BY_VISIT_TYPE = {
+    "BIB": {"Planned", "Collected", "Subsampled", "Prelim ID", "Final ID", "Entered", "Reviewed", "Approved"},
+    "BIF": {"Planned", "Collected", "Entered", "Reviewed", "Approved"},
+    "HAB": {"Planned", "Collected", "Entered", "Reviewed", "Approved"},
+}
+
 PRESENCE_VALUES = {"A", "P", "E"}
 SEVERITY_VALUES = {"0", "1", "2", "3"}
 YES_NO_VALUES = {"Yes", "No"}
@@ -184,6 +204,13 @@ CHOICE_FIELDS = {
     "BFS_GRAVEL": YES_NO_VALUES,
     "BFS_SAND": YES_NO_VALUES,
     "BFS_SILTCLAY": YES_NO_VALUES,
+    "PC_AIRTEMP_QUAL": {"ARO", "EFA", "ERR", "FEQ", "ISP", "NRR", "NRS", "OTH", "XNC"},
+    "PC_WATERTEMP_QUAL": {"ARO", "EFA", "ERR", "FEQ", "ISP", "NRR", "NRS", "OTH", "XNC"},
+    "PC_PH_QUAL": {"ARO", "EFA", "ERR", "FEQ", "ISP", "NRR", "NRS", "OTH", "XNC"},
+    "PC_DO_CONC_QUAL": {"ARO", "EFA", "ERR", "FEQ", "ISP", "NRR", "NRS", "OTH", "XNC"},
+    "PC_DO_SAT_QUAL": {"ARO", "EFA", "ERR", "FEQ", "ISP", "NRR", "NRS", "OTH", "XNC"},
+    "PC_COND_QUAL": {"ARO", "EFA", "ERR", "FEQ", "ISP", "NRR", "NRS", "OTH", "XNC"},
+    "PC_TURB_QUAL": {"ARO", "EFA", "ERR", "FEQ", "ISP", "NRR", "NRS", "OTH", "XNC"},
 }
 
 RANGE_FIELDS_20 = (
@@ -573,6 +600,17 @@ class ImportVisits:
                 for field in sorted(ALLOWED_FIELDS - REQUIRED_FIELDS):
                     if field not in stg_columns:
                         select_items.append(f"NULL AS \"{field}\"")
+                    elif field == "SAMPLEABLE":
+                        sampleable_cases = "\n".join(
+                            f"WHEN LOWER(TRIM(\"SAMPLEABLE\"::VARCHAR)) = '{label.replace(chr(39), chr(39) * 2)}' "
+                            f"THEN '{code}'"
+                            for label, code in SAMPLEABLE_LABEL_TO_CODE.items()
+                        )
+                        select_items.append(
+                            "CASE "
+                            + sampleable_cases
+                            + " ELSE NULLIF(TRIM(\"SAMPLEABLE\"::VARCHAR), '') END AS \"SAMPLEABLE\""
+                        )
                     elif field in INTEGER_FIELDS:
                         select_items.append(
                             f'TRY_CAST(NULLIF(TRIM("{field}"::VARCHAR), '') AS INTEGER) AS "{field}"'
@@ -732,6 +770,152 @@ class ImportVisits:
                     WHERE "{field}" IS NOT NULL
                       AND TRIM("{field}"::VARCHAR) NOT IN ({escaped_values});
                 """)
+
+            con.execute("""
+                UPDATE visits
+                SET IMPORT_STATUS = 'ERROR',
+                    IMPORT_MESSAGE = CONCAT_WS(
+                        ' | ',
+                        NULLIF(IMPORT_MESSAGE, ''),
+                        'SAMPLE_STATUS is invalid for VISIT_TYPE'
+                    )
+                WHERE SAMPLE_STATUS IS NOT NULL
+                  AND NOT (
+                    (
+                        VISIT_TYPE = 'BIB'
+                        AND LOWER(TRIM(SAMPLE_STATUS)) IN (
+                            'planned', 'collected', 'subsampled', 'prelim id',
+                            'final id', 'entered', 'reviewed', 'approved'
+                        )
+                    )
+                    OR (
+                        VISIT_TYPE = 'BIF'
+                        AND LOWER(TRIM(SAMPLE_STATUS)) IN (
+                            'planned', 'collected', 'entered', 'reviewed', 'approved'
+                        )
+                    )
+                    OR (
+                        VISIT_TYPE = 'HAB'
+                        AND LOWER(TRIM(SAMPLE_STATUS)) IN (
+                            'planned', 'collected', 'entered', 'reviewed', 'approved'
+                        )
+                    )
+                  );
+            """)
+
+            for field in ("PC_PH",):
+                con.execute(f"""
+                    UPDATE visits
+                    SET IMPORT_STATUS = 'ERROR',
+                        IMPORT_MESSAGE = CONCAT_WS(
+                            ' | ',
+                            NULLIF(IMPORT_MESSAGE, ''),
+                            'Enter a valid PH value (0-14) with one decimal place.'
+                        )
+                    WHERE "{field}" IS NOT NULL
+                      AND NOT (
+                        REGEXP_FULL_MATCH(CAST("{field}" AS VARCHAR), '^[0-9](\\.[0-9])?$')
+                        AND "{field}" >= 0
+                        AND "{field}" <= 14
+                      );
+                """)
+
+            for field in ("BIOMASS_1", "BIOMASS_2", "BIOMASS_3"):
+                con.execute(f"""
+                    UPDATE visits
+                    SET IMPORT_STATUS = 'ERROR',
+                        IMPORT_MESSAGE = CONCAT_WS(
+                            ' | ',
+                            NULLIF(IMPORT_MESSAGE, ''),
+                            'Invalid {field}: use a number with up to 3 decimal places.'
+                        )
+                    WHERE "{field}" IS NOT NULL
+                      AND NOT REGEXP_FULL_MATCH(
+                        CAST("{field}" AS VARCHAR),
+                        '^[0-9]+(\\.[0-9]{{1,3}})?$'
+                      );
+                """)
+
+            wetted_width_fields = (
+                "DTM_WETTEDWIDTH_0M",
+                "DTM_WETTEDWIDTH_25M",
+                "DTM_WETTEDWIDTH_50M",
+                "DTM_WETTEDWIDTH_75M",
+                "DTM_WETTEDWIDTH_MAX",
+            )
+            for field in wetted_width_fields:
+                con.execute(f"""
+                    UPDATE visits
+                    SET IMPORT_STATUS = 'ERROR',
+                        IMPORT_MESSAGE = CONCAT_WS(
+                            ' | ',
+                            NULLIF(IMPORT_MESSAGE, ''),
+                            'Check the decimal precision of {field}; use one decimal place.'
+                        )
+                    WHERE "{field}" IS NOT NULL
+                      AND NOT REGEXP_FULL_MATCH(
+                        CAST("{field}" AS VARCHAR),
+                        '^\\d+(\\.\\d)?$'
+                      );
+                """)
+
+            for field in ("SUHA_EMBEDDEDNESS", "SUHA_SHADING"):
+                con.execute(f"""
+                    UPDATE visits
+                    SET IMPORT_STATUS = 'ERROR',
+                        IMPORT_MESSAGE = CONCAT_WS(
+                            ' | ',
+                            NULLIF(IMPORT_MESSAGE, ''),
+                            'Value out of integer 0 to 100'
+                        )
+                    WHERE "{field}" IS NOT NULL
+                      AND ("{field}" < 0 OR "{field}" > 100);
+                """)
+
+            con.execute("""
+                UPDATE visits
+                SET IMPORT_STATUS = 'ERROR',
+                    IMPORT_MESSAGE = CONCAT_WS(
+                        ' | ',
+                        NULLIF(IMPORT_MESSAGE, ''),
+                        'Invalid! Eroded Extent must equal 0 if Severity is 0 - None.'
+                    )
+                WHERE (
+                        BE_SEVERITY_LB = '0' AND BE_EXTENT_LB IS DISTINCT FROM 0
+                    )
+                   OR (
+                        BE_SEVERITY_RB = '0' AND BE_EXTENT_RB IS DISTINCT FROM 0
+                    );
+
+                UPDATE visits
+                SET IMPORT_STATUS = 'ERROR',
+                    IMPORT_MESSAGE = CONCAT_WS(
+                        ' | ',
+                        NULLIF(IMPORT_MESSAGE, ''),
+                        'Invalid! Eroded Avg. Height must equal 0 if Severity is 0 - None.'
+                    )
+                WHERE (
+                        BE_SEVERITY_LB = '0' AND BE_AVGHEIGHT_LB IS DISTINCT FROM 0
+                    )
+                   OR (
+                        BE_SEVERITY_RB = '0' AND BE_AVGHEIGHT_RB IS DISTINCT FROM 0
+                    );
+
+                UPDATE visits
+                SET IMPORT_STATUS = 'ERROR',
+                    IMPORT_MESSAGE = CONCAT_WS(
+                        ' | ',
+                        NULLIF(IMPORT_MESSAGE, ''),
+                        'Invalid! Cobble, Gravel, Sand, and Silt/Clay cannot be Yes if Severity is 0 - None.'
+                    )
+                WHERE BFS_SEVERITY = '0'
+                  AND (
+                    LOWER(BFS_COBBLE) = 'yes'
+                    OR LOWER(BFS_GRAVEL) = 'yes'
+                    OR LOWER(BFS_SAND) = 'yes'
+                    OR LOWER(BFS_SILTCLAY) = 'yes'
+                  );
+            """)
 
             df_visits_update = con.sql(
                 """

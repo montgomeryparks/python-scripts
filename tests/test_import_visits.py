@@ -92,3 +92,19 @@ def test_visit_schema_accepts_required_and_optional_fields(tmp_path):
         str(xlsx_path)
     )
     assert not errors
+
+
+def test_sampleable_labels_map_to_choice_codes():
+    label_map = import_visits_mod.SAMPLEABLE_LABEL_TO_CODE
+    assert label_map["Sampleable".lower()] == "S"
+    assert label_map["Dry streambed".lower()] == "1"
+    assert label_map["Too deep".lower()] == "2"
+    assert label_map["Beaver".lower()] == "9"
+    assert label_map["Other".lower()] == "10"
+
+
+def test_sample_status_values_follow_visit_type():
+    status_map = import_visits_mod.SAMPLE_STATUS_BY_VISIT_TYPE
+    assert "Subsampled" in status_map["BIB"]
+    assert "Subsampled" not in status_map["BIF"]
+    assert "Planned" in status_map["HAB"]
