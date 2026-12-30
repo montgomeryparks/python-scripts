@@ -121,6 +121,7 @@ celerybeat.pid
 
 # Environments
 .env
+.arcgis-env.json
 .venv
 env/
 venv/
