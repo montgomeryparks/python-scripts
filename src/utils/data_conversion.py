@@ -14,6 +14,7 @@ from src.utils.auth import get_portal_token
 
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 logger = logging.getLogger("biomon_tools")
+ARCGIS_HTTP_TIMEOUT_SECONDS = 60
 
 
 def featureservice_to_df(
@@ -22,6 +23,7 @@ def featureservice_to_df(
     where: str = "1=1",
     out_sr: int = 2248,
     token: str = "",
+    timeout: float = ARCGIS_HTTP_TIMEOUT_SECONDS,
 ) -> pd.DataFrame:
     base_url = url.rstrip("/")
     query_url = f"{base_url}/query"
@@ -29,7 +31,12 @@ def featureservice_to_df(
     if token:
         base_params["token"] = token
 
-    access_resp = requests.get(base_url, params=base_params, verify=False)
+    access_resp = requests.get(
+        base_url,
+        params=base_params,
+        verify=False,
+        timeout=timeout,
+    )
     access_resp.raise_for_status()
     access_data = access_resp.json()
     if "error" in access_data:
@@ -45,7 +52,12 @@ def featureservice_to_df(
     elif not token:
         arcpy.AddMessage("Service is public; no token needed.")
 
-    meta_resp = requests.get(base_url, params=base_params, verify=False)
+    meta_resp = requests.get(
+        base_url,
+        params=base_params,
+        verify=False,
+        timeout=timeout,
+    )
     meta_resp.raise_for_status()
     meta_data = meta_resp.json()
     if "error" in meta_data:
@@ -55,7 +67,12 @@ def featureservice_to_df(
     max_record_count = meta_data.get("maxRecordCount", 1000)
 
     count_params = {**base_params, "where": where, "returnCountOnly": "true"}
-    count_resp = requests.get(query_url, params=count_params, verify=False)
+    count_resp = requests.get(
+        query_url,
+        params=count_params,
+        verify=False,
+        timeout=timeout,
+    )
     count_resp.raise_for_status()
     count_data = count_resp.json()
     if "error" in count_data:
@@ -85,7 +102,12 @@ def featureservice_to_df(
         if token:
             fetch_params["token"] = token
 
-        response = requests.get(query_url, params=fetch_params, verify=False)
+        response = requests.get(
+            query_url,
+            params=fetch_params,
+            verify=False,
+            timeout=timeout,
+        )
         response.raise_for_status()
         data = response.json()
 
@@ -185,6 +207,7 @@ def run_apply_edits(
     token: str = "",
     is_update: bool = False,
     chunk_size: int = 500,
+    timeout: float = ARCGIS_HTTP_TIMEOUT_SECONDS,
 ) -> list[dict[str, Any]]:
     """Pushes feature additions or updates to an ArcGIS Feature Service via applyEdits."""
     if not features:
@@ -208,7 +231,12 @@ def run_apply_edits(
             data["adds"] = json.dumps(chunk)
             action_name = "Add"
 
-        resp = requests.post(edits_url, data=data, verify=False)
+        resp = requests.post(
+            edits_url,
+            data=data,
+            verify=False,
+            timeout=timeout,
+        )
         resp.raise_for_status()
         res_json = resp.json()
 
