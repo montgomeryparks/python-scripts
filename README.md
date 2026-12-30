@@ -33,7 +33,8 @@ This repository operates similarly to a web bundler for the ArcGIS toolboxes, wh
     │   │       └── tool_export.py # Another independent tool class
     │   └── utils/                 # Shared helper logic (math, parsing, API calls)
     │       └── data_conversion.py # Dynamically injected only into .pyt files that import it
-    ├── tests/                     # PyTest integration tests using a dummy geodatabase
+    ├── tests/
+    │   ├── toolboxes/             # Tests grouped by the matching src/toolboxes folder
     ├── packages/
     │   └── arcgis_pyt_packager/   # Independent, locally packaged AST/.pyt build library
     ├── .vscode/                   # Pre-configured VS Code tasks for Conda and building

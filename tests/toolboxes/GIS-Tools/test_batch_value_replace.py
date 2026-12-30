@@ -1,21 +1,15 @@
-import importlib.util
-from pathlib import Path
+import pytest
 
 from src.utils.batch_value_replace.config import BatchValueReplaceConfig
 from src.utils.batch_value_replace.crosswalk import build_name_mapping, load_crosswalk
 from src.utils.batch_value_replace.validation import validate_configuration
 from src.utils.message_handler import ArcPyMessageHandler
 
-# Load BatchValueReplace from file due to hyphenated folder name
-toolbox_py = Path("src/toolboxes/GIS-Tools/BatchValueReplace.py")
-spec = importlib.util.spec_from_file_location("BatchValueReplace", toolbox_py)
-batch_value_replace_mod = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(batch_value_replace_mod)
-BatchValueReplace = batch_value_replace_mod.BatchValueReplace
+pytestmark = pytest.mark.unit
 
 
-def test_crosswalk_loading_and_mapping():
-    csv_path = Path("Changed Park Names as of 20260813.csv")
+def test_crosswalk_loading_and_mapping(repository_root):
+    csv_path = repository_root / "Changed Park Names as of 20260813.csv"
     assert csv_path.exists(), "Crosswalk CSV must exist in root."
 
     df = load_crosswalk(csv_path)
@@ -30,8 +24,8 @@ def test_crosswalk_loading_and_mapping():
     assert mapping["Glen Mar Neighborhood Park"] == "Glen Mar Park"
 
 
-def test_configuration_validation(tmp_path):
-    csv_path = Path("Changed Park Names as of 20260813.csv")
+def test_configuration_validation(tmp_path, repository_root):
+    csv_path = repository_root / "Changed Park Names as of 20260813.csv"
     out_xlsx = tmp_path / "test_output.xlsx"
 
     config = BatchValueReplaceConfig(
@@ -59,8 +53,8 @@ def test_scan_imports_without_update_failure():
     assert callable(run_scan)
 
 
-def test_batch_value_replace_tool_structure():
-    tool = BatchValueReplace()
+def test_batch_value_replace_tool_structure(batch_value_replace_tool):
+    tool = batch_value_replace_tool.BatchValueReplace()
     assert tool.label == "Batch Value Replace"
     assert tool.canRunInBackground is True
 
@@ -103,8 +97,8 @@ def test_arcpy_message_handler_uses_injected_adapter():
     ]
 
 
-def test_update_parameters_enable_update_only_fields():
-    tool = BatchValueReplace()
+def test_update_parameters_enable_update_only_fields(batch_value_replace_tool):
+    tool = batch_value_replace_tool.BatchValueReplace()
     parameters = tool.getParameterInfo()
     parameters[0].value = "Update"
 

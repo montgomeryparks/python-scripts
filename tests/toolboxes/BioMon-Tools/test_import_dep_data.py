@@ -5,8 +5,13 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-toolbox_py = Path("src/toolboxes/BioMon-Tools/ImportDEPData.py")
+pytestmark = pytest.mark.unit
+
+REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
+toolbox_py = REPOSITORY_ROOT / "src/toolboxes/BioMon-Tools/ImportDEPData.py"
 spec = importlib.util.spec_from_file_location("ImportDEPData", toolbox_py)
+if spec is None or spec.loader is None:
+    raise RuntimeError(f"Unable to load toolbox module: {toolbox_py}")
 import_dep_data_mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(import_dep_data_mod)
 
@@ -34,7 +39,7 @@ def _load_dotenv(path: Path) -> None:
             os.environ[key] = value
 
 
-_load_dotenv(Path(__file__).resolve().parents[1] / ".env")
+_load_dotenv(REPOSITORY_ROOT / ".env")
 SAMPLE_DIR_VALUE = os.environ.get("MCDEP_SAMPLE_DIR")
 SAMPLE_DIR = Path(SAMPLE_DIR_VALUE).expanduser() if SAMPLE_DIR_VALUE else None
 SAMPLE_WORKBOOK_NAMES = [
