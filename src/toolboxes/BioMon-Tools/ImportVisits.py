@@ -496,6 +496,11 @@ def _execute_duckdb(
         ) from exc
 
 
+def _quote_sql_identifier(field: str) -> str:
+    """Return a DuckDB double-quoted SQL identifier."""
+    return '"' + field.replace('"', '""') + '"'
+
+
 class ImportVisits:
     def __init__(self):
         self.label = "Import Visits"
@@ -580,6 +585,14 @@ class ImportVisits:
         file_list = _get_excel_file_list(parameters[0])
         validate_only = bool(parameters[1].value)
 
+        arcpy.SetProgressor(
+            "step",
+            "Starting Visits import...",
+            0,
+            6,
+            1,
+        )
+
         active_map = None
         try:
             active_map = arcpy.mp.ArcGISProject("CURRENT").activeMap
@@ -588,6 +601,7 @@ class ImportVisits:
             active_map = None
 
         all_errors: list[str] = []
+        arcpy.SetProgressorLabel("Validating workbook sheets and fields...")
         for path in file_list:
             errors, warnings = validate_visits_excel_schema(path)
             all_errors.extend(errors)
@@ -600,10 +614,12 @@ class ImportVisits:
                 "Execution halted due to missing or extraneous Visits data fields."
             )
 
+        arcpy.SetProgressorPosition(2)
         con = duckdb.connect(database=":memory:")
         con.execute("INSTALL spatial; LOAD spatial;")
 
         try:
+            arcpy.SetProgressorLabel("Retrieving stations and existing visits...")
             token = get_portal_token()
             df_stations = featureservice_to_df(
                 URL_BIOMON_STATIONS,
@@ -646,8 +662,10 @@ class ImportVisits:
                 + ");",
             )
 
+            arcpy.SetProgressorPosition(3)
             for target_file in file_list:
                 base_name = os.path.basename(target_file)
+                arcpy.SetProgressorLabel(f"Reading Visits sheet: {base_name}")
                 safe_target_file = target_file.replace("\\", "/")
                 _execute_duckdb(
                     con,
@@ -716,19 +734,31 @@ class ImportVisits:
                         )
                     elif field in INTEGER_FIELDS:
                         select_items.append(
-                            f'TRY_CAST(NULLIF(TRIM("{field}"::VARCHAR), '') AS INTEGER) AS "{field}"'
+                            "TRY_CAST(NULLIF(TRIM("
+                            + _quote_sql_identifier(field)
+                            + "::VARCHAR), '') AS INTEGER) AS "
+                            + _quote_sql_identifier(field)
                         )
                     elif field in FLOAT_FIELDS:
                         select_items.append(
-                            f'TRY_CAST(NULLIF(TRIM("{field}"::VARCHAR), '') AS DOUBLE) AS "{field}"'
+                            "TRY_CAST(NULLIF(TRIM("
+                            + _quote_sql_identifier(field)
+                            + "::VARCHAR), '') AS DOUBLE) AS "
+                            + _quote_sql_identifier(field)
                         )
                     elif field in DATETIME_FIELDS:
                         select_items.append(
-                            f'TRY_CAST(NULLIF(TRIM("{field}"::VARCHAR), '') AS TIMESTAMP) AS "{field}"'
+                            "TRY_CAST(NULLIF(TRIM("
+                            + _quote_sql_identifier(field)
+                            + "::VARCHAR), '') AS TIMESTAMP) AS "
+                            + _quote_sql_identifier(field)
                         )
                     else:
                         select_items.append(
-                            f'NULLIF(TRIM("{field}"::VARCHAR), '') AS "{field}"'
+                            "NULLIF(TRIM("
+                            + _quote_sql_identifier(field)
+                            + "::VARCHAR), '') AS "
+                            + _quote_sql_identifier(field)
                         )
 
                 _execute_duckdb(
@@ -739,6 +769,8 @@ class ImportVisits:
                     + "\nFROM _stg_visits;",
                 )
 
+            arcpy.SetProgressorPosition(4)
+            arcpy.SetProgressorLabel("Joining visits to stations and existing records...")
             _execute_duckdb(
                 con,
                 "joining Visit rows to stations and existing visits",
@@ -760,6 +792,8 @@ class ImportVisits:
                 """,
             )
 
+            arcpy.SetProgressorPosition(5)
+            arcpy.SetProgressorLabel("Applying Survey123 validation rules...")
             con.execute("""
                 ALTER TABLE visits
                     ADD COLUMN IMPORT_STATUS VARCHAR DEFAULT 'OK';
@@ -1061,6 +1095,10 @@ class ImportVisits:
             if validation_errors > 0:
                 validate_only = True
 
+            arcpy.SetProgressorPosition(6)
+            arcpy.SetProgressorLabel(
+                "Creating previews..." if validate_only else "Upserting Visits records..."
+            )
             preview_outputs: list[str] = []
             if validate_only:
                 exclude_cols = {"x", "y"}
