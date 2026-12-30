@@ -1149,7 +1149,21 @@ class ImportBioMonDEPExcel:
 
                 path_v_upd = duckdb_to_memory(
                     con,
-                    "SELECT * FROM visits WHERE GlobalID IS NOT NULL",
+                    """
+                    SELECT
+                        SOURCE_FILE
+                        , 'PhysChem / Rhab' AS PREVIEW_SOURCE
+                        , IMPORT_STATUS
+                        , IMPORT_MESSAGE
+                        , * EXCLUDE (
+                            SOURCE_FILE,
+                            IMPORT_STATUS,
+                            IMPORT_MESSAGE,
+                            GlobalID
+                        )
+                    FROM visits
+                    WHERE GlobalID IS NOT NULL
+                    """,
                     "preview_visits_update",
                     DEFAULT_WKID,
                     active_map,
@@ -1160,26 +1174,29 @@ class ImportBioMonDEPExcel:
 
                 visits_union = """
                     SELECT
-                        'PhysChem / Rhab' AS PREVIEW_SOURCE
+                        SOURCE_FILE
+                        , 'PhysChem / Rhab' AS PREVIEW_SOURCE
                         , IMPORT_STATUS
                         , IMPORT_MESSAGE
-                        , * EXCLUDE (GlobalID, IMPORT_STATUS, IMPORT_MESSAGE)
+                        , * EXCLUDE (SOURCE_FILE, GlobalID, IMPORT_STATUS, IMPORT_MESSAGE)
                     FROM visits
                     WHERE GlobalID IS NULL AND GEOM IS NOT NULL
                     UNION ALL BY NAME
                     SELECT
-                        'Supplemental Fish (BIF)' AS PREVIEW_SOURCE
+                        SOURCE_FILE
+                        , 'Supplemental Fish (BIF)' AS PREVIEW_SOURCE
                         , 'OK' AS IMPORT_STATUS
                         , '' AS IMPORT_MESSAGE
-                        , * EXCLUDE (GlobalID)
+                        , * EXCLUDE (SOURCE_FILE, GlobalID)
                     FROM fc_visits
                     WHERE GlobalID IS NULL AND GEOM IS NOT NULL
                     UNION ALL BY NAME
                     SELECT
-                        'Supplemental Benthics (BIB)' AS PREVIEW_SOURCE
+                        SOURCE_FILE
+                        , 'Supplemental Benthics (BIB)' AS PREVIEW_SOURCE
                         , 'OK' AS IMPORT_STATUS
                         , '' AS IMPORT_MESSAGE
-                        , * EXCLUDE (GlobalID)
+                        , * EXCLUDE (SOURCE_FILE, GlobalID)
                     FROM bc_visits
                     WHERE GlobalID IS NULL AND GEOM IS NOT NULL
                 """
@@ -1196,7 +1213,21 @@ class ImportBioMonDEPExcel:
 
                 path_fc_upd = duckdb_to_memory(
                     con,
-                    "SELECT * FROM transformed_fish_counts WHERE GlobalID IS NOT NULL",
+                    """
+                    SELECT
+                        SOURCE_FILE
+                        , 'Fish Count' AS PREVIEW_SOURCE
+                        , IMPORT_STATUS
+                        , IMPORT_MESSAGE
+                        , * EXCLUDE (
+                            SOURCE_FILE,
+                            IMPORT_STATUS,
+                            IMPORT_MESSAGE,
+                            GlobalID
+                        )
+                    FROM transformed_fish_counts
+                    WHERE GlobalID IS NOT NULL
+                    """,
                     "preview_fish_counts_update",
                     DEFAULT_WKID,
                     active_map,
@@ -1207,7 +1238,21 @@ class ImportBioMonDEPExcel:
 
                 path_fc_ins = duckdb_to_memory(
                     con,
-                    "SELECT * EXCLUDE (GlobalID) FROM transformed_fish_counts WHERE GlobalID IS NULL",
+                    """
+                    SELECT
+                        SOURCE_FILE
+                        , 'Fish Count' AS PREVIEW_SOURCE
+                        , IMPORT_STATUS
+                        , IMPORT_MESSAGE
+                        , * EXCLUDE (
+                            SOURCE_FILE,
+                            IMPORT_STATUS,
+                            IMPORT_MESSAGE,
+                            GlobalID
+                        )
+                    FROM transformed_fish_counts
+                    WHERE GlobalID IS NULL
+                    """,
                     "preview_fish_counts_insert",
                     DEFAULT_WKID,
                     active_map,
