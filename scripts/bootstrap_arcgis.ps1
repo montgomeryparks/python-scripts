@@ -36,6 +36,11 @@ if ($LASTEXITCODE -ne 0) {
     throw "Failed to install development tools in '$EnvironmentName'."
 }
 
+& $CondaExecutable run --name $EnvironmentName python -m pip install -e (Join-Path $RepositoryRoot "packages\arcgis_pyt_packager")
+if ($LASTEXITCODE -ne 0) {
+    throw "Failed to install the local ArcGIS PYT packager in '$EnvironmentName'."
+}
+
 & $CondaExecutable run --name $EnvironmentName python -c "import arcpy, sys; print('Python:', sys.version.split()[0]); print('arcpy:', arcpy.GetInstallInfo('desktop')['Version'])"
 if ($LASTEXITCODE -ne 0) {
     throw "The cloned environment could not import ArcGIS $arcpy."

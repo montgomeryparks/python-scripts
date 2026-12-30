@@ -1,6 +1,17 @@
+import sys
 from pathlib import Path
 
-from arcgis_pyt_packager import BuildConfig, build_toolboxes
+try:
+    from arcgis_pyt_packager import BuildConfig, build_toolboxes
+except ModuleNotFoundError:
+    package_src = (
+        Path(__file__).resolve().parent
+        / "packages"
+        / "arcgis_pyt_packager"
+        / "src"
+    )
+    sys.path.insert(0, str(package_src))
+    from arcgis_pyt_packager import BuildConfig, build_toolboxes
 
 
 def build():
