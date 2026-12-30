@@ -17,12 +17,25 @@ class _Parameter:
         self.parameterType = kwargs.get("parameterType")
         self.direction = kwargs.get("direction")
         self.filter = _Filter()
-        self.value = kwargs.get("value")
-        self.valueAsText = kwargs.get("value")
+        self._value = kwargs.get("value")
         self.values = None
         self.multiValue = kwargs.get("multiValue", False)
         self.enabled = True
         self.error = None
+
+    @property
+    def value(self):
+        return self._value
+
+    @value.setter
+    def value(self, new_value):
+        self._value = new_value
+
+    @property
+    def valueAsText(self):
+        if self._value is None:
+            return None
+        return str(self._value)
 
     def setErrorMessage(self, message):
         self.error = message

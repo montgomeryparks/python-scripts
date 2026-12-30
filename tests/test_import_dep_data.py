@@ -47,12 +47,14 @@ SAMPLE_WORKBOOKS_AVAILABLE = bool(
     SAMPLE_DIR
     and all((SAMPLE_DIR / name).exists() for name in SAMPLE_WORKBOOK_NAMES)
 )
+RUN_OPTIONAL_INTEGRATION = os.environ.get("RUN_OPTIONAL_INTEGRATION") == "1"
 
 
 @pytest.mark.skipif(
-    not SAMPLE_WORKBOOKS_AVAILABLE,
-    reason="MCDEP sample workbooks are unavailable",
+    not RUN_OPTIONAL_INTEGRATION or not SAMPLE_WORKBOOKS_AVAILABLE,
+    reason="Optional MCDEP integration workbooks are unavailable",
 )
+@pytest.mark.integration
 @pytest.mark.parametrize("workbook_name", SAMPLE_WORKBOOK_NAMES)
 def test_real_workbook_schema_validation(workbook_name):
     assert SAMPLE_DIR is not None
@@ -64,10 +66,12 @@ def test_real_workbook_schema_validation(workbook_name):
 
 
 @pytest.mark.skipif(
-    SAMPLE_DIR is None
+    not RUN_OPTIONAL_INTEGRATION
+    or SAMPLE_DIR is None
     or not (SAMPLE_DIR / "20261103_Gauza_2026 Summer Data.xlsx").exists(),
-    reason="Summer 2026 sample workbook is unavailable",
+    reason="Optional Summer 2026 integration workbook is unavailable",
 )
+@pytest.mark.integration
 def test_summer_workbook_accepts_missing_benthics_sheet():
     assert SAMPLE_DIR is not None
     workbook = SAMPLE_DIR / "20261103_Gauza_2026 Summer Data.xlsx"

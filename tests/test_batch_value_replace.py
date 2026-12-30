@@ -101,3 +101,20 @@ def test_arcpy_message_handler_uses_injected_adapter():
         ("warning", "Check this"),
         ("error", "Failed"),
     ]
+
+
+def test_update_parameters_enable_update_only_fields():
+    tool = BatchValueReplace()
+    parameters = tool.getParameterInfo()
+    parameters[0].value = "Update"
+
+    tool.updateParameters(parameters)
+
+    assert parameters[10].enabled is True
+    assert parameters[11].enabled is True
+
+    parameters[0].value = "Scan"
+    tool.updateParameters(parameters)
+
+    assert parameters[10].enabled is False
+    assert parameters[11].enabled is False

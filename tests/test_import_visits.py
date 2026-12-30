@@ -39,6 +39,7 @@ REPRESENTATIVE_WORKBOOK = (
     if VISITS_SAMPLE_DIR
     else None
 )
+RUN_OPTIONAL_INTEGRATION = os.environ.get("RUN_OPTIONAL_INTEGRATION") == "1"
 
 
 def test_import_visits_tool_structure():
@@ -180,9 +181,12 @@ def test_sample_status_values_follow_visit_type():
 
 
 @pytest.mark.skipif(
-    REPRESENTATIVE_WORKBOOK is None or not REPRESENTATIVE_WORKBOOK.exists(),
-    reason="Representative Visits workbook is unavailable",
+    not RUN_OPTIONAL_INTEGRATION
+    or REPRESENTATIVE_WORKBOOK is None
+    or not REPRESENTATIVE_WORKBOOK.exists(),
+    reason="Optional representative Visits workbook is unavailable",
 )
+@pytest.mark.integration
 def test_representative_dep_2026_workbook(tmp_path):
     assert REPRESENTATIVE_WORKBOOK is not None
 
@@ -228,9 +232,12 @@ def test_representative_dep_2026_workbook(tmp_path):
 
 
 @pytest.mark.skipif(
-    REPRESENTATIVE_WORKBOOK is None or not REPRESENTATIVE_WORKBOOK.exists(),
-    reason="Representative Visits workbook is unavailable",
+    not RUN_OPTIONAL_INTEGRATION
+    or REPRESENTATIVE_WORKBOOK is None
+    or not REPRESENTATIVE_WORKBOOK.exists(),
+    reason="Optional representative Visits workbook is unavailable",
 )
+@pytest.mark.integration
 def test_representative_dep_2026_duckdb_transformation():
     assert REPRESENTATIVE_WORKBOOK is not None
 
