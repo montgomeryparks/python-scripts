@@ -62,6 +62,7 @@ def run_update(config: BatchValueReplaceConfig, message_handler=None) -> UpdateR
 
     updates_by_resource = {}
     item_ids_to_fetch = set()
+    items_inspected = 0
     for _, row in selected_rows.iterrows():
         item_id = str(row.get("Item ID", ""))
         layer_id = row.get("Layer/Table ID", 0)
@@ -169,8 +170,8 @@ def run_update(config: BatchValueReplaceConfig, message_handler=None) -> UpdateR
             res, res_type, layer_id = matched_res_tuple
             res_url = f"{service_url}/{layer_id}" if service_url else ""
             layer_name = getattr(res, "properties", {}).get("name", "Layer")
-
-            can_edit, perm_status, perm_reason = determine_edit_permission(gis, item, res)
+            can_edit, _perm_status, perm_reason = determine_edit_permission(gis, item, res)
+            editing_supported = can_edit
 
             layer_successful = 0
             layer_failed = 0

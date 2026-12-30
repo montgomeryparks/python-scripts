@@ -3,21 +3,10 @@ from pathlib import Path
 import arcpy
 import urllib3
 
-from src.utils.auth import get_portal_token
 from src.utils.batch_value_replace import BatchValueReplaceConfig, run_scan, run_update
+from src.utils.message_handler import ArcPyMessageHandler
 
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
-
-
-class ArcPyMessageHandler:
-    def info(self, message):
-        arcpy.AddMessage(message)
-
-    def warning(self, message):
-        arcpy.AddWarning(message)
-
-    def error(self, message):
-        arcpy.AddError(message)
 
 
 class BatchValueReplace:
@@ -180,10 +169,10 @@ class BatchValueReplace:
     def updateParameters(self, parameters):
         mode = parameters[0].valueAsText
         if mode == "Update":
+            parameters[10].enabled = True
             parameters[11].enabled = True
-            parameters[10].enabled = True
-            parameters[10].enabled = True
         else:
+            parameters[10].enabled = False
             parameters[11].enabled = False
 
     def updateMessages(self, parameters):

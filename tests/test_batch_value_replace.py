@@ -4,6 +4,7 @@ from pathlib import Path
 from src.utils.batch_value_replace.config import BatchValueReplaceConfig
 from src.utils.batch_value_replace.crosswalk import build_name_mapping, load_crosswalk
 from src.utils.batch_value_replace.validation import validate_configuration
+from src.utils.message_handler import ArcPyMessageHandler
 
 # Load BatchValueReplace from file due to hyphenated folder name
 toolbox_py = Path("src/toolboxes/GIS-Tools/BatchValueReplace.py")
@@ -72,3 +73,31 @@ def test_batch_value_replace_tool_structure():
     assert hasattr(tool, "execute")
     assert hasattr(tool, "postExecute")
     assert tool.isLicensed() is True
+
+
+def test_arcpy_message_handler_uses_injected_adapter():
+    class FakeArcpy:
+        def __init__(self):
+            self.messages = []
+
+        def AddMessage(self, message):
+            self.messages.append(("info", message))
+
+        def AddWarning(self, message):
+            self.messages.append(("warning", message))
+
+        def AddError(self, message):
+            self.messages.append(("error", message))
+
+    fake_arcpy = FakeArcpy()
+    handler = ArcPyMessageHandler(fake_arcpy)
+
+    handler.info("Working")
+    handler.warning("Check this")
+    handler.error("Failed")
+
+    assert fake_arcpy.messages == [
+        ("info", "Working"),
+        ("warning", "Check this"),
+        ("error", "Failed"),
+    ]
