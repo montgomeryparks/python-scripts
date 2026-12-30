@@ -4,27 +4,71 @@ on:
   push:
     branches:
       - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
-  build-and-release:
+  validate-and-build:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          # Fetch all history so the tagger can read previous versions
-          fetch-depth: 0 
+          fetch-depth: 0
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v7
         with:
-          python-version: "3.x"
+          enable-cache: true
+          python-version: "3.13"
 
-      - name: Run toolbox build script
-        run: python build_toolboxes.py
+      - name: Install dependencies
+        run: uv sync --group dev
+
+      - name: Run unit tests
+        run: uv run pytest -q
+
+      - name: Lint packager and test infrastructure
+        run: uv run ruff check packages/arcgis_pyt_packager tests/conftest.py --output-format concise
+
+      - name: Run toolbox build
+        run: uv run python build_toolboxes.py
+
+      - name: Compile generated toolboxes
+        run: python -m compileall -q dist
+
+      - name: Generate artifact checksums
+        run: sha256sum dist/*.pyt > dist/SHA256SUMS.txt
+
+      - name: Upload toolbox artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: arcgis-toolboxes
+          path: |
+            dist/*.pyt
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: validate-and-build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download toolbox artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: arcgis-toolboxes
+          path: dist
 
       - name: Bump version and push tag
         id: tag_version
@@ -41,4 +85,6 @@ jobs:
           tag_name: ${{ steps.tag_version.outputs.new_tag }}
           name: Release ${{ steps.tag_version.outputs.new_tag }}
           body: ${{ steps.tag_version.outputs.changelog }}
-          files: dist/*.pyt
+          files: |
+            dist/*.pyt
+            dist/SHA256SUMS.txt
