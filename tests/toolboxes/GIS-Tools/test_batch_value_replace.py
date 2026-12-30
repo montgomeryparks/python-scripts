@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 
 from src.utils.batch_value_replace.config import BatchValueReplaceConfig
@@ -112,3 +114,43 @@ def test_update_parameters_enable_update_only_fields(batch_value_replace_tool):
 
     assert parameters[10].enabled is False
     assert parameters[11].enabled is False
+
+
+def test_feature_service_discovery_is_sorted():
+    from src.utils.batch_value_replace.discovery import (
+        get_layers_and_tables,
+        iter_feature_services,
+    )
+    from src.utils.batch_value_replace.models import BatchValueReplaceConfig
+
+    class Item:
+        def __init__(self, title, item_id):
+            self.title = title
+            self.id = item_id
+            self.layers = []
+            self.tables = []
+
+    class Content:
+        @staticmethod
+        def search(**kwargs):
+            return [Item("Zulu", "z"), Item("Alpha", "a")]
+
+    class GIS:
+        content = Content()
+
+    config = BatchValueReplaceConfig(
+        mode="scan",
+        csv_path=Path(__file__).resolve(),
+        output_path=Path(__file__).resolve().with_suffix(".xlsx"),
+    )
+    items = list(iter_feature_services(GIS(), config))
+
+    assert [item.title for item in items] == ["Alpha", "Zulu"]
+
+    item = Item("Alpha", "a")
+    item.tables = [
+        type("Table", (), {"properties": {"id": 9}})(),
+        type("Table", (), {"properties": {"id": 2}})(),
+    ]
+    resources = get_layers_and_tables(item)
+    assert [resource[2] for resource in resources] == [2, 9]

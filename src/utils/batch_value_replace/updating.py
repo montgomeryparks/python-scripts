@@ -63,6 +63,10 @@ def run_update(config: BatchValueReplaceConfig, message_handler=None) -> UpdateR
     updates_by_resource = {}
     item_ids_to_fetch = set()
     items_inspected = 0
+    selected_rows = selected_rows.sort_values(
+        by=[column for column in ("Item ID", "Layer/Table ID") if column in selected_rows.columns],
+        kind="stable",
+    )
     for _, row in selected_rows.iterrows():
         item_id = str(row.get("Item ID", ""))
         layer_id = row.get("Layer/Table ID", 0)
@@ -80,7 +84,7 @@ def run_update(config: BatchValueReplaceConfig, message_handler=None) -> UpdateR
     successful_updates_count = 0
     failed_updates_count = 0
     skipped_updates_count = 0
-    for item_id in item_ids_to_fetch:
+    for item_id in sorted(item_ids_to_fetch):
         items_inspected += 1
         try:
             item = gis.content.get(item_id)
@@ -372,6 +376,28 @@ def run_update(config: BatchValueReplaceConfig, message_handler=None) -> UpdateR
         "Run Completed": run_completed,
         "Run Status": "SUCCESS",
     }
+
+    feature_updates_out.sort(
+        key=lambda row: (
+            str(row.get("Item ID", "")),
+            str(row.get("Layer/Table ID", "")),
+            str(row.get("OBJECTID", "")),
+        )
+    )
+    layer_summary_out.sort(
+        key=lambda row: (
+            str(row.get("Item ID", "")),
+            str(row.get("Layer/Table ID", "")),
+            str(row.get("Layer/Table Name", "")),
+        )
+    )
+    broken_resources.sort(
+        key=lambda row: (
+            str(row.get("Discovery Sequence", "")),
+            str(row.get("Item ID", "")),
+            str(row.get("Layer/Table ID", "")),
+        )
+    )
 
     result = UpdateResult(
         feature_updates=feature_updates_out,

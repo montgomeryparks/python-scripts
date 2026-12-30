@@ -264,7 +264,14 @@ def iter_feature_services(gis: GIS, config: BatchValueReplaceConfig):
             sort_order="asc",
         )
         if items:
-            for item in items:
+            ordered_items = sorted(
+                items,
+                key=lambda item: (
+                    str(getattr(item, "title", "")).lower(),
+                    str(getattr(item, "id", "")),
+                ),
+            )
+            for item in ordered_items:
                 yield item
     except Exception as e:
         logger.warning(f"Error searching portal items: {e}")
@@ -288,7 +295,13 @@ def get_layers_and_tables(item) -> list[tuple[Any, str, int]]:
     except Exception as e:
         logger.debug(f"Could not get tables: {e}")
 
-    return resources
+    return sorted(
+        resources,
+        key=lambda resource: (
+            str(resource[1]).lower(),
+            str(resource[2]),
+        ),
+    )
 
 
 def find_field(resource, requested_name: str) -> tuple[bool, str]:
@@ -320,6 +333,13 @@ def discover_candidates_and_broken(
             message_handler.warning(msg)
 
     items = list(iter_feature_services(gis, config))
+    items = sorted(
+        items,
+        key=lambda item: (
+            str(getattr(item, "title", "")).lower(),
+            str(getattr(item, "id", "")),
+        ),
+    )
     if (
         config.discovery_item_limit is not None
         and len(items) > config.discovery_item_limit
@@ -473,6 +493,30 @@ def discover_candidates_and_broken(
                 logger.debug(f"Error in item discovery worker: {e}")
 
     discovery_complete = "Yes" if stop_reason == "PORTAL_EXHAUSTED" else "No"
+    candidates.sort(
+        key=lambda candidate: (
+            str(candidate["item_title"]).lower(),
+            str(candidate["item_id"]),
+            str(candidate["layer_name"]).lower(),
+            str(candidate["layer_id"]),
+        )
+    )
+    non_candidates.sort(
+        key=lambda candidate: (
+            str(candidate["item_title"]).lower(),
+            str(candidate["item_id"]),
+            str(candidate["layer_name"]).lower(),
+            str(candidate["layer_id"]),
+        )
+    )
+    broken_resources.sort(
+        key=lambda broken: (
+            int(broken["Discovery Sequence"])
+            if str(broken["Discovery Sequence"]).isdigit()
+            else 0,
+            str(broken["Layer/Table ID"]),
+        )
+    )
     return (
         candidates,
         non_candidates,
