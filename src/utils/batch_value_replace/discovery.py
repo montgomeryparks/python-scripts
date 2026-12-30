@@ -97,8 +97,8 @@ def is_user_admin(gis: GIS) -> bool:
         urole = str(uprops.get("role", "")).lower()
         if "admin" in urole:
             return True
-    except Exception:
-        pass
+    except (AttributeError, RuntimeError, TypeError, OSError) as exc:
+        logger.debug("Could not determine administrator status: %s", exc)
     return False
 
 
@@ -115,8 +115,8 @@ def is_feature_layer_view(item) -> bool:
         props = getattr(item, "properties", {}) or {}
         if props.get("isView") is True or props.get("is_view") is True:
             return True
-    except Exception:
-        pass
+    except (AttributeError, RuntimeError, TypeError, OSError) as exc:
+        logger.debug("Could not inspect feature-layer view metadata: %s", exc)
     return False
 
 
@@ -153,8 +153,8 @@ def is_external_or_utility_service(gis: GIS, item: Any, resource: Any) -> bool:
                     org_id = gis_props.get("id") or gis_props.get("orgId")
                 elif hasattr(gis_props, "get"):
                     org_id = gis_props.get("id") or gis_props.get("orgId")
-        except Exception:
-            pass
+        except (AttributeError, RuntimeError, TypeError, OSError) as exc:
+            logger.debug("Could not inspect GIS organization metadata: %s", exc)
 
         from urllib.parse import urlparse
         portal_parsed = urlparse(portal_url)
@@ -168,8 +168,8 @@ def is_external_or_utility_service(gis: GIS, item: Any, resource: Any) -> bool:
             for sp in service_parsed_list:
                 if sp.netloc and portal_netloc and sp.netloc.lower() != portal_netloc:
                     return True
-    except Exception:
-        pass
+    except (AttributeError, RuntimeError, TypeError, ValueError, OSError) as exc:
+        logger.debug("Could not determine whether service is external: %s", exc)
     return False
 
 
@@ -229,15 +229,15 @@ def determine_edit_permission(
             "READ_ONLY",
             "Layer capabilities do not include update/editing and do not support apply edits.",
         )
-    except Exception as e:
+    except (AttributeError, KeyError, TypeError, RuntimeError, ValueError, OSError) as exc:
         if admin_mode:
             return (
                 "Yes",
                 "ADMIN_OVERRIDE",
-                f"Administrator override despite permission check error: {str(e)[:30]}",
+                f"Administrator override despite permission check error: {str(exc)[:30]}",
             )
-        logger.debug(f"Could not determine edit permission: {e}")
-        return "Unknown", "UNKNOWN", f"Could not determine permissions: {str(e)[:50]}"
+        logger.debug("Could not determine edit permission: %s", exc)
+        return "Unknown", "UNKNOWN", f"Could not determine permissions: {str(exc)[:50]}"
 
 
 def iter_feature_services(gis: GIS, config: BatchValueReplaceConfig):
@@ -273,8 +273,8 @@ def iter_feature_services(gis: GIS, config: BatchValueReplaceConfig):
             )
             for item in ordered_items:
                 yield item
-    except Exception as e:
-        logger.warning(f"Error searching portal items: {e}")
+    except (AttributeError, RuntimeError, TypeError, ValueError, OSError) as exc:
+        logger.warning("Error searching portal items: %s", exc)
 
 
 def get_layers_and_tables(item) -> list[tuple[Any, str, int]]:
@@ -284,16 +284,16 @@ def get_layers_and_tables(item) -> list[tuple[Any, str, int]]:
         for l in layers:
             lid = getattr(l, "properties", {}).get("id", 0)
             resources.append((l, "Feature Layer", lid))
-    except Exception as e:
-        logger.debug(f"Could not get layers: {e}")
+    except (AttributeError, RuntimeError, TypeError, OSError) as exc:
+        logger.debug("Could not get layers: %s", exc)
 
     try:
         tables = getattr(item, "tables", []) or []
         for t in tables:
             tid = getattr(t, "properties", {}).get("id", 0)
             resources.append((t, "Table", tid))
-    except Exception as e:
-        logger.debug(f"Could not get tables: {e}")
+    except (AttributeError, RuntimeError, TypeError, OSError) as exc:
+        logger.debug("Could not get tables: %s", exc)
 
     return sorted(
         resources,
@@ -311,8 +311,8 @@ def find_field(resource, requested_name: str) -> tuple[bool, str]:
             fname = f.get("name", "")
             if fname.lower() == requested_name.lower():
                 return True, fname
-    except Exception as e:
-        logger.debug(f"Error inspecting fields: {e}")
+    except (AttributeError, RuntimeError, TypeError, OSError) as exc:
+        logger.debug("Error inspecting fields: %s", exc)
     return False, requested_name
 
 
