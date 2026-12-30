@@ -79,7 +79,77 @@ REQUIRED_SCHEMA: dict[str, list[str]] = {
 }
 
 
+def _get_excel_file_list(parameter) -> list[str]:
+    """Get workbook paths from an ArcGIS multi-value file parameter.
+
+    Resolves a failure that occurred because ``valueAsText`` can be
+    ``None`` for a multi-value ``DEFile`` parameter even though the parameter
+    exposes the selected workbooks through ``values``. The semicolon-separated
+    text form is retained as a fallback for ArcGIS installations or parameter
+    mocks that do not expose ``values``.
+
+    Args:
+        parameter: ArcGIS parameter object with ``valueAsText`` and/or
+            ``values`` attributes.
+
+    Returns:
+        Unique workbook paths without ArcGIS quote characters or whitespace.
+    """
+    raw_value = getattr(parameter, "valueAsText", None)
+    values = getattr(parameter, "values", None)
+
+    candidates = values if values else (raw_value if raw_value else [])
+    if isinstance(candidates, str):
+        candidates = candidates.split(";")
+
+    file_list: list[str] = []
+    for candidate in candidates:
+        if candidate is None:
+            continue
+        path = str(candidate).strip().strip("'").strip('"')
+        if path and path not in file_list:
+            file_list.append(path)
+    return file_list
+
+
+def _get_workbook_sheet_names(xlsx_path: str) -> set[str]:
+    """Read and close an Excel workbook to return its available sheet names.
+
+    This helper allows seasonal count sheets to be handled without assuming
+    that every workbook contains every sheet. It supports the missing-Benthics
+    summer workbook case while keeping PhysChem and Rhab validation unchanged.
+
+    Args:
+        xlsx_path: Path to an .xlsx workbook.
+
+    Returns:
+        Sheet names exactly as stored in the workbook.
+
+    Raises:
+        OSError: If the workbook cannot be opened or read.
+        ValueError: If pandas cannot parse the workbook.
+    """
+    workbook = pd.ExcelFile(xlsx_path)
+    try:
+        return {str(sheet_name) for sheet_name in workbook.sheet_names}
+    finally:
+        workbook.close()
+
+
 def validate_excel_schema(xlsx_path: str) -> tuple[list[str], list[str]]:
+    """Validate required sheets and fields in an MCDEP workbook.
+
+    PhysChem and Rhab are required because the tool uses them to construct
+    primary visits. Benthics and Fish are optional seasonal count sheets:
+    a missing sheet is valid and leaves the corresponding raw count table
+    empty. Present sheets are checked for their declared required fields.
+
+    Args:
+        xlsx_path: Path to an .xlsx workbook.
+
+    Returns:
+        A pair of lists containing schema errors and warnings.
+    """
     errors: list[str] = []
     warnings: list[str] = []
     file_name = os.path.basename(xlsx_path)
@@ -93,9 +163,12 @@ def validate_excel_schema(xlsx_path: str) -> tuple[list[str], list[str]]:
     except (OSError, ValueError, RuntimeError) as e:
         return [f"[{file_name}] Could not read Excel workbook: {e}"], []
 
-    sheet_names_str = [str(s) for s in excel_file.sheet_names]
+    try:
+        sheet_names_str = [str(s) for s in excel_file.sheet_names]
+    finally:
+        excel_file.close()
     actual_sheets = set(sheet_names_str)
-    missing_sheets = set(REQUIRED_SCHEMA.keys()) - actual_sheets
+    missing_sheets = {"PhysChem", "Rhab"} - actual_sheets
 
     if missing_sheets:
         errors.append(
@@ -241,11 +314,9 @@ class ImportBioMonDEPExcel:
         param_xlsx = parameters[0]
         param_xlsx.clearMessage()
 
-        raw_files = param_xlsx.valueAsText
-        if not raw_files:
+        file_list = _get_excel_file_list(param_xlsx)
+        if not file_list:
             return
-
-        file_list = [f.strip("'") for f in raw_files.split(";")]
         all_errors = []
         all_warnings = []
 
@@ -286,8 +357,7 @@ class ImportBioMonDEPExcel:
 
         arcpy.env.overwriteOutput = True
 
-        raw_files = parameters[0].valueAsText
-        file_list = [f.strip("'") for f in raw_files.split(";")]
+        file_list = _get_excel_file_list(parameters[0])
         validate_only = bool(parameters[1].value)
 
         active_map = None
@@ -399,6 +469,44 @@ class ImportBioMonDEPExcel:
                     SELECT * FROM read_xlsx('{safe_target_file}', sheet='Rhab', all_varchar=true);
                 """)
 
+                sheet_names = _get_workbook_sheet_names(target_file)
+
+                benthics_insert = ""
+                if "Benthics" in sheet_names:
+                    benthics_insert = f"""
+                    INSERT INTO raw_benthics_counts
+                    SELECT
+                        '{base_name}' AS SOURCE_FILE
+                        , TRIM(STATION::VARCHAR) AS STATION
+                        , (CAST('1899-12-30' AS DATE) + CAST(FLOOR(TRY_CAST("DATE" AS DOUBLE)) AS INTEGER))::DATE AS VISIT_DATE
+                        , REPLACE(LOWER(TAXA::VARCHAR), 'none', 'no benthics observed') AS BC_TAXA
+                        , TRY_CAST(NULLIF("#INDVS", 'NULL') AS INTEGER) AS INDIVIDUALS
+                        , TRY_CAST(NULLIF(trays, 'NULL') AS INTEGER) AS TRAYS
+                        , TRY_CAST(NULLIF("#GRIDS", 'NULL') AS INTEGER) AS GRIDS
+                    FROM read_xlsx('{safe_target_file}', sheet='Benthics', all_varchar=true);
+                    """
+
+                fish_insert = ""
+                if "Fish" in sheet_names:
+                    fish_insert = f"""
+                    INSERT INTO raw_fish_counts
+                    SELECT
+                        '{base_name}' AS SOURCE_FILE
+                        , TRIM(STATION::VARCHAR) AS STATION
+                        , (CAST('1899-12-30' AS DATE) + CAST(FLOOR(TRY_CAST(SAMPLE_DATE AS DOUBLE)) AS INTEGER))::DATE AS VISIT_DATE
+                        , LOWER(SPECIES::VARCHAR) AS FC_SPECIES
+                        , TRY_CAST(NULLIF(PASS1, 'NULL') AS INTEGER) AS PASS_1
+                        , TRY_CAST(NULLIF(PASS2, 'NULL') AS INTEGER) AS PASS_2
+                        , TRY_CAST(NULLIF(PASS1, 'NULL') AS INTEGER) + TRY_CAST(NULLIF(PASS2, 'NULL') AS INTEGER) AS TOTAL_COUNT
+                        , TRY_CAST(NULLIF(ANOMALIES, 'NULL') AS INTEGER) AS TOTAL_ANOMALIES
+                        , CASE
+                            WHEN ANOMALIES_TYPE::VARCHAR = 'NULL' THEN NULL
+                            ELSE UPPER(ANOMALIES_TYPE::VARCHAR)
+                        END AS ANOMALIES
+                        , ROW_NUMBER() OVER () AS row_num
+                    FROM read_xlsx('{safe_target_file}', sheet='Fish', all_varchar=true);
+                    """
+
                 pc_cols = {
                     r[1].upper()
                     for r in con.execute(
@@ -422,33 +530,8 @@ class ImportBioMonDEPExcel:
                 )
 
                 con.execute(f"""
-                    INSERT INTO raw_benthics_counts
-                    SELECT
-                        '{base_name}' AS SOURCE_FILE
-                        , TRIM(STATION::VARCHAR) AS STATION
-                        , (CAST('1899-12-30' AS DATE) + CAST(FLOOR(TRY_CAST("DATE" AS DOUBLE)) AS INTEGER))::DATE AS VISIT_DATE
-                        , REPLACE(LOWER(TAXA::VARCHAR), 'none', 'no benthics observed') AS BC_TAXA
-                        , TRY_CAST(NULLIF("#INDVS", 'NULL') AS INTEGER) AS INDIVIDUALS
-                        , TRY_CAST(NULLIF(trays, 'NULL') AS INTEGER) AS TRAYS
-                        , TRY_CAST(NULLIF("#GRIDS", 'NULL') AS INTEGER) AS GRIDS
-                    FROM read_xlsx('{safe_target_file}', sheet='Benthics', all_varchar=true);
-
-                    INSERT INTO raw_fish_counts
-                    SELECT
-                        '{base_name}' AS SOURCE_FILE
-                        , TRIM(STATION::VARCHAR) AS STATION
-                        , (CAST('1899-12-30' AS DATE) + CAST(FLOOR(TRY_CAST(SAMPLE_DATE AS DOUBLE)) AS INTEGER))::DATE AS VISIT_DATE
-                        , LOWER(SPECIES::VARCHAR) AS FC_SPECIES
-                        , TRY_CAST(NULLIF(PASS1, 'NULL') AS INTEGER) AS PASS_1
-                        , TRY_CAST(NULLIF(PASS2, 'NULL') AS INTEGER) AS PASS_2
-                        , TRY_CAST(NULLIF(PASS1, 'NULL') AS INTEGER) + TRY_CAST(NULLIF(PASS2, 'NULL') AS INTEGER) AS TOTAL_COUNT
-                        , TRY_CAST(NULLIF(ANOMALIES, 'NULL') AS INTEGER) AS TOTAL_ANOMALIES
-                        , CASE
-                            WHEN ANOMALIES_TYPE::VARCHAR = 'NULL' THEN NULL
-                            ELSE UPPER(ANOMALIES_TYPE::VARCHAR)
-                        END AS ANOMALIES
-                        , ROW_NUMBER() OVER () AS row_num
-                    FROM read_xlsx('{safe_target_file}', sheet='Fish', all_varchar=true);
+                    {benthics_insert}
+                    {fish_insert}
 
                     INSERT INTO raw_phys_chem
                     SELECT
@@ -1066,7 +1149,21 @@ class ImportBioMonDEPExcel:
 
                 path_v_upd = duckdb_to_memory(
                     con,
-                    "SELECT * FROM visits WHERE GlobalID IS NOT NULL",
+                    """
+                    SELECT
+                        SOURCE_FILE
+                        , 'PhysChem / Rhab' AS PREVIEW_SOURCE
+                        , IMPORT_STATUS
+                        , IMPORT_MESSAGE
+                        , * EXCLUDE (
+                            SOURCE_FILE,
+                            IMPORT_STATUS,
+                            IMPORT_MESSAGE,
+                            GlobalID
+                        )
+                    FROM visits
+                    WHERE GlobalID IS NOT NULL
+                    """,
                     "preview_visits_update",
                     DEFAULT_WKID,
                     active_map,
@@ -1077,26 +1174,29 @@ class ImportBioMonDEPExcel:
 
                 visits_union = """
                     SELECT
-                        'PhysChem / Rhab' AS PREVIEW_SOURCE
+                        SOURCE_FILE
+                        , 'PhysChem / Rhab' AS PREVIEW_SOURCE
                         , IMPORT_STATUS
                         , IMPORT_MESSAGE
-                        , * EXCLUDE (GlobalID, IMPORT_STATUS, IMPORT_MESSAGE)
+                        , * EXCLUDE (SOURCE_FILE, GlobalID, IMPORT_STATUS, IMPORT_MESSAGE)
                     FROM visits
                     WHERE GlobalID IS NULL AND GEOM IS NOT NULL
                     UNION ALL BY NAME
                     SELECT
-                        'Supplemental Fish (BIF)' AS PREVIEW_SOURCE
+                        SOURCE_FILE
+                        , 'Supplemental Fish (BIF)' AS PREVIEW_SOURCE
                         , 'OK' AS IMPORT_STATUS
                         , '' AS IMPORT_MESSAGE
-                        , * EXCLUDE (GlobalID)
+                        , * EXCLUDE (SOURCE_FILE, GlobalID)
                     FROM fc_visits
                     WHERE GlobalID IS NULL AND GEOM IS NOT NULL
                     UNION ALL BY NAME
                     SELECT
-                        'Supplemental Benthics (BIB)' AS PREVIEW_SOURCE
+                        SOURCE_FILE
+                        , 'Supplemental Benthics (BIB)' AS PREVIEW_SOURCE
                         , 'OK' AS IMPORT_STATUS
                         , '' AS IMPORT_MESSAGE
-                        , * EXCLUDE (GlobalID)
+                        , * EXCLUDE (SOURCE_FILE, GlobalID)
                     FROM bc_visits
                     WHERE GlobalID IS NULL AND GEOM IS NOT NULL
                 """
@@ -1113,7 +1213,21 @@ class ImportBioMonDEPExcel:
 
                 path_fc_upd = duckdb_to_memory(
                     con,
-                    "SELECT * FROM transformed_fish_counts WHERE GlobalID IS NOT NULL",
+                    """
+                    SELECT
+                        SOURCE_FILE
+                        , 'Fish Count' AS PREVIEW_SOURCE
+                        , IMPORT_STATUS
+                        , IMPORT_MESSAGE
+                        , * EXCLUDE (
+                            SOURCE_FILE,
+                            IMPORT_STATUS,
+                            IMPORT_MESSAGE,
+                            GlobalID
+                        )
+                    FROM transformed_fish_counts
+                    WHERE GlobalID IS NOT NULL
+                    """,
                     "preview_fish_counts_update",
                     DEFAULT_WKID,
                     active_map,
@@ -1124,7 +1238,21 @@ class ImportBioMonDEPExcel:
 
                 path_fc_ins = duckdb_to_memory(
                     con,
-                    "SELECT * EXCLUDE (GlobalID) FROM transformed_fish_counts WHERE GlobalID IS NULL",
+                    """
+                    SELECT
+                        SOURCE_FILE
+                        , 'Fish Count' AS PREVIEW_SOURCE
+                        , IMPORT_STATUS
+                        , IMPORT_MESSAGE
+                        , * EXCLUDE (
+                            SOURCE_FILE,
+                            IMPORT_STATUS,
+                            IMPORT_MESSAGE,
+                            GlobalID
+                        )
+                    FROM transformed_fish_counts
+                    WHERE GlobalID IS NULL
+                    """,
                     "preview_fish_counts_insert",
                     DEFAULT_WKID,
                     active_map,

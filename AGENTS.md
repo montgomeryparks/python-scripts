@@ -46,6 +46,11 @@ This repository contains modular Python toolboxes for ArcGIS Pro, built via an A
 - **Data transformations**: Prefer pushing data to DuckDB in-memory for heavy transformations rather than executing row-by-row updates via `arcpy`.
 - **Geometry handling**: When mapping assets in the UI, do not filter out unlinked items; highlight them with a visual glow (project standard from `.github/prompts/new_tool.prompt`).
 
+## Repository Agent Skills
+
+- **Survey123 import context**: [.agents/skills/survey123-import-context/SKILL.md](.agents/skills/survey123-import-context/SKILL.md) - Convert a Survey123 XLSForm into import schema and validation context.
+- **File-to-feature-service import**: [.agents/skills/file-feature-service-import/SKILL.md](.agents/skills/file-feature-service-import/SKILL.md) - Design file-based XLSX/CSV import tools that validate, preview, and upsert ArcGIS Feature Service records.
+
 ## Agent Boundaries & Restricted Files
 
 - **Do not edit `dist/` manually** — these are generated `.pyt` artifacts. Rebuild by running `python build_toolboxes.py`.
