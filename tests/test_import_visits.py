@@ -57,6 +57,11 @@ def test_required_visit_fields():
         "VISIT_DATE",
         "VISIT_TYPE",
     )
+    optional_fields = import_visits_mod.ALLOWED_FIELDS - set(
+        import_visits_mod.REQUIRED_FIELDS
+    )
+    assert "STATION" not in optional_fields
+    assert "SAMPLEABLE" in optional_fields
 
 
 def test_multi_value_parameter_falls_back_to_values():

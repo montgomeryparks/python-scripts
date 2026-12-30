@@ -603,7 +603,7 @@ class ImportVisits:
                 "VISIT_DATE TIMESTAMP",
                 "VISIT_TYPE VARCHAR",
             ]
-            for field in sorted(ALLOWED_FIELDS - REQUIRED_FIELDS):
+            for field in sorted(ALLOWED_FIELDS - set(REQUIRED_FIELDS)):
                 if field in INTEGER_FIELDS:
                     raw_columns.append(f'"{field}" INTEGER')
                 elif field in FLOAT_FIELDS:
@@ -651,7 +651,7 @@ class ImportVisits:
                     """,
                     "UPPER(TRIM(VISIT_TYPE::VARCHAR)) AS VISIT_TYPE",
                 ]
-                for field in sorted(ALLOWED_FIELDS - REQUIRED_FIELDS):
+                for field in sorted(ALLOWED_FIELDS - set(REQUIRED_FIELDS)):
                     if field not in stg_columns:
                         select_items.append(f"NULL AS \"{field}\"")
                     elif field == "SAMPLEABLE":
