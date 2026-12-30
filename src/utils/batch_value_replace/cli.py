@@ -9,19 +9,11 @@ from .validation import validate_configuration
 
 
 def main():
-    parser = argparse.ArgumentParser(
-        description="ArcGIS Batch Value Replacement Tool CLI"
-    )
-    parser.add_argument(
-        "--profile", default="work", help="Saved ArcGIS profile (default: work)"
-    )
+    parser = argparse.ArgumentParser(description="ArcGIS Batch Value Replacement Tool CLI")
+    parser.add_argument("--profile", default="work", help="Saved ArcGIS profile (default: work)")
     parser.add_argument("--portal", help="Optional explicit ArcGIS portal URL")
-    parser.add_argument(
-        "--username", help="Optional username for explicit portal authentication"
-    )
-    parser.add_argument(
-        "--csv", required=True, help="Crosswalk CSV file with OLD and NEW columns"
-    )
+    parser.add_argument("--username", help="Optional username for explicit portal authentication")
+    parser.add_argument("--csv", required=True, help="Crosswalk CSV file with OLD and NEW columns")
     parser.add_argument(
         "--fields",
         default="PARK_NAME,LOCATION_NAME",
@@ -67,9 +59,7 @@ def main():
     parser.add_argument(
         "--exclude-tags", help="Optional comma-separated tags to exclude (e.g. Azure)"
     )
-    parser.add_argument(
-        "--update-report", help="Reviewed scan report used for update mode"
-    )
+    parser.add_argument("--update-report", help="Reviewed scan report used for update mode")
     parser.add_argument("--log-file", help="Optional log file path")
 
     args = parser.parse_args()

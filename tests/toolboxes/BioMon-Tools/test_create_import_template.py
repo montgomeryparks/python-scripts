@@ -52,9 +52,7 @@ def test_create_visits_import_template(tmp_path, create_import_template_tool):
     assert workbook.sheet_names == ["Visits"]
 
     visits = pd.read_excel(output_path, sheet_name="Visits", nrows=0)
-    assert list(visits.columns) == list(
-        create_import_template_tool.VISITS_TEMPLATE_FIELDS
-    )
+    assert list(visits.columns) == list(create_import_template_tool.VISITS_TEMPLATE_FIELDS)
     assert visits.columns[:3].tolist() == [
         "STATION",
         "VISIT_DATE",

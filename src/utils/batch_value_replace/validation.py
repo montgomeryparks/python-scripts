@@ -27,14 +27,10 @@ def validate_configuration(config: BatchValueReplaceConfig) -> list[str]:
     if config.edit_batch_size < 1:
         errors.append("Edit batch size must be greater than zero.")
 
-    if config.portal_url and not config.profile:
-        if not config.portal_url.startswith("http"):
-            errors.append("Portal URL must be a valid URL starting with http/https.")
+    if config.portal_url and not config.profile and not config.portal_url.startswith("http"):
+        errors.append("Portal URL must be a valid URL starting with http/https.")
 
-    if config.mode == "update":
-        if not config.update_report or not config.update_report.exists():
-            errors.append(
-                "A valid reviewed update workbook (.xlsx) is required for Update mode."
-            )
+    if config.mode == "update" and (not config.update_report or not config.update_report.exists()):
+        errors.append("A valid reviewed update workbook (.xlsx) is required for Update mode.")
 
     return errors

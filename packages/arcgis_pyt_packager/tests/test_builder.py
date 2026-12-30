@@ -47,7 +47,7 @@ def helper_value():
     assert "import os" in assembled
     assert "from src.utils" not in assembled
     assert "def helper_value" in assembled
-    assert 'self.tools = [ExampleTool]' in assembled
+    assert "self.tools = [ExampleTool]" in assembled
     compile(assembled, str(outputs[0]), "exec")
 
 
@@ -74,9 +74,7 @@ def test_package_utilities_are_emitted_in_deterministic_order(tmp_path):
     utils_dir = repository / "src" / "utils"
 
     (toolbox_dir / "ExampleTool.py").write_text(
-        "from src.utils import zeta, alpha\n\n"
-        "class ExampleTool(object):\n"
-        "    pass\n",
+        "from src.utils import zeta, alpha\n\nclass ExampleTool(object):\n    pass\n",
         encoding="utf-8",
     )
     (utils_dir / "zeta.py").write_text(
@@ -91,6 +89,4 @@ def test_package_utilities_are_emitted_in_deterministic_order(tmp_path):
     output = build_toolboxes(config)[0]
     assembled = output.read_text(encoding="utf-8")
 
-    assert assembled.index("src/utils/alpha.py") < assembled.index(
-        "src/utils/zeta.py"
-    )
+    assert assembled.index("src/utils/alpha.py") < assembled.index("src/utils/zeta.py")

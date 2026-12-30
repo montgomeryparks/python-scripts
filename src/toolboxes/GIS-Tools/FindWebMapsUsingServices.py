@@ -7,7 +7,7 @@ import pandas as pd
 from arcgis.gis import GIS
 
 
-class FindWebMapsUsingServices(object):
+class FindWebMapsUsingServices:
     def __init__(self):
         self.label = "Find Web Maps Using Services"
         self.description = "Searches the active portal for Web Maps containing specific Feature or Map Services using concurrent threads, then exports a report to Excel."
@@ -90,9 +90,7 @@ class FindWebMapsUsingServices(object):
                     desc = arcpy.Describe(item)
                     if hasattr(desc, "url") and desc.url:
                         target_urls.append(desc.url)
-                    elif hasattr(desc, "catalogPath") and str(
-                        desc.catalogPath
-                    ).startswith("http"):
+                    elif hasattr(desc, "catalogPath") and str(desc.catalogPath).startswith("http"):
                         target_urls.append(desc.catalogPath)
                     elif hasattr(desc, "path") and str(desc.path).startswith("http"):
                         target_urls.append(desc.path)
@@ -101,9 +99,7 @@ class FindWebMapsUsingServices(object):
                             f"Could not extract a web service URL from layer '{item}'. Skipping."
                         )
                 except Exception as e:
-                    arcpy.AddWarning(
-                        f"Could not process input '{item}': {e}. Skipping."
-                    )
+                    arcpy.AddWarning(f"Could not process input '{item}': {e}. Skipping.")
 
         target_urls = list(set([url for url in target_urls if url]))
 
@@ -121,9 +117,7 @@ class FindWebMapsUsingServices(object):
         web_maps = gis.content.search(query="", item_type="Web Map", max_items=10000)
         total_maps = len(web_maps)
 
-        arcpy.AddMessage(
-            f"Found {total_maps} Web Maps. Analyzing contents concurrently..."
-        )
+        arcpy.AddMessage(f"Found {total_maps} Web Maps. Analyzing contents concurrently...")
         arcpy.SetProgressor("step", "Analyzing Web Maps...", 0, total_maps, 1)
 
         target_pattern = "|".join([re.escape(url) for url in target_urls])
@@ -131,9 +125,7 @@ class FindWebMapsUsingServices(object):
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=10) as executor:
             future_to_map = {
-                executor.submit(
-                    self._analyze_map, web_map, target_pattern, portal_url
-                ): web_map
+                executor.submit(self._analyze_map, web_map, target_pattern, portal_url): web_map
                 for web_map in web_maps
             }
 

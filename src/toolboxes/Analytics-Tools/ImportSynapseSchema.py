@@ -30,7 +30,9 @@ class ImportSynapseSchema:
             parameterType="Required",
             direction="Input",
         )
-        param_gdb.description = "Choose the geodatabase or workspace where the new feature class will be created."
+        param_gdb.description = (
+            "Choose the geodatabase or workspace where the new feature class will be created."
+        )
 
         # Parameter 2: Output Feature Class Name
         param_name = arcpy.Parameter(
@@ -52,7 +54,9 @@ class ImportSynapseSchema:
         )
         param_action.filter.list = ["Overwrite", "Add Fields"]
         param_action.value = "Overwrite"
-        param_action.description = "Choose whether to replace the existing feature class or append fields to it."
+        param_action.description = (
+            "Choose whether to replace the existing feature class or append fields to it."
+        )
 
         # Parameter 4: Geometry Type
         param_geom = arcpy.Parameter(
@@ -78,9 +82,7 @@ class ImportSynapseSchema:
         )
         # Defaulting to WKID 2248
         param_sr.value = arcpy.SpatialReference(2248)
-        param_sr.description = (
-            "Set the coordinate system to use for the feature class geometry."
-        )
+        param_sr.description = "Set the coordinate system to use for the feature class geometry."
 
         # Parameter 6: Fields to Exclude (Exact Name)
         param_ex_names = arcpy.Parameter(
@@ -154,15 +156,9 @@ class ImportSynapseSchema:
         geometry_type = parameters[4].valueAsText
         spatial_ref = parameters[5].value
 
-        exclude_names = (
-            parameters[6].valueAsText.split(";") if parameters[6].valueAsText else []
-        )
-        exclude_prefixes = (
-            parameters[7].valueAsText.split(";") if parameters[7].valueAsText else []
-        )
-        exclude_suffixes = (
-            parameters[8].valueAsText.split(";") if parameters[8].valueAsText else []
-        )
+        exclude_names = parameters[6].valueAsText.split(";") if parameters[6].valueAsText else []
+        exclude_prefixes = parameters[7].valueAsText.split(";") if parameters[7].valueAsText else []
+        exclude_suffixes = parameters[8].valueAsText.split(";") if parameters[8].valueAsText else []
 
         exclude_names = [n.strip().lower() for n in exclude_names]
         exclude_prefixes = [p.strip().lower() for p in exclude_prefixes]
@@ -172,7 +168,7 @@ class ImportSynapseSchema:
 
         # 1. Read and Sort CSV to determine total steps for the Progressor
         metadata_rows = []
-        with open(csv_path, mode="r", encoding="utf-8") as f:
+        with open(csv_path, encoding="utf-8") as f:
             reader = csv.DictReader(f)
             for row in reader:
                 metadata_rows.append(row)
@@ -187,17 +183,13 @@ class ImportSynapseSchema:
 
         # Initialize Progressor: 1 step for FC Creation/Check + len(metadata_rows) for fields
         total_steps = 1 + len(metadata_rows)
-        arcpy.SetProgressor(
-            "step", "Initializing schema configuration...", 0, total_steps, 1
-        )
+        arcpy.SetProgressor("step", "Initializing schema configuration...", 0, total_steps, 1)
         current_step = 0
 
         # 2. Handle Feature Class Creation or Overwrite
         if arcpy.Exists(target_fc):
             if action == "Overwrite":
-                arcpy.SetProgressorLabel(
-                    f"Overwriting existing Feature Class: {out_name}"
-                )
+                arcpy.SetProgressorLabel(f"Overwriting existing Feature Class: {out_name}")
                 messages.addMessage(f"Deleting existing Feature Class: {target_fc}")
                 arcpy.management.Delete(target_fc)
                 arcpy.management.CreateFeatureclass(
@@ -207,12 +199,8 @@ class ImportSynapseSchema:
                     spatial_reference=spatial_ref,
                 )
             else:
-                arcpy.SetProgressorLabel(
-                    f"Appending to existing Feature Class: {out_name}"
-                )
-                messages.addMessage(
-                    f"Feature Class {out_name} exists. Appending fields."
-                )
+                arcpy.SetProgressorLabel(f"Appending to existing Feature Class: {out_name}")
+                messages.addMessage(f"Feature Class {out_name} exists. Appending fields.")
         else:
             arcpy.SetProgressorLabel(f"Creating Feature Class: {out_name}")
             messages.addMessage(f"Creating Feature Class: {target_fc}")
@@ -252,9 +240,7 @@ class ImportSynapseSchema:
 
             max_len = row.get("CHARACTER_MAXIMUM_LENGTH")
             field_length = (
-                int(max_len)
-                if max_len and max_len.isdigit() and int(max_len) > 0
-                else 255
+                int(max_len) if max_len and max_len.isdigit() and int(max_len) > 0 else 255
             )
 
             clean_name = arcpy.ValidateFieldName(col_name, target_gdb)

@@ -1,7 +1,7 @@
 import arcpy
 
 
-class MatchFieldAliases(object):
+class MatchFieldAliases:
     def __init__(self):
         self.label = "Match Field Aliases"
         self.description = (
@@ -21,7 +21,9 @@ class MatchFieldAliases(object):
             parameterType="Required",
             direction="Input",
         )
-        param_source.description = "Choose the source layer or table that contains the field aliases to copy."
+        param_source.description = (
+            "Choose the source layer or table that contains the field aliases to copy."
+        )
 
         # Parameter 1: Target Layer
         param_target = arcpy.Parameter(
@@ -102,7 +104,5 @@ class MatchFieldAliases(object):
                             f"  [SKIPPED] Could not update '{t_field.name}'. It may be a locked system field. Error: {str(e)}"
                         )
 
-        arcpy.AddMessage(
-            f"--- Complete. Successfully updated {update_count} field aliases. ---"
-        )
+        arcpy.AddMessage(f"--- Complete. Successfully updated {update_count} field aliases. ---")
         return

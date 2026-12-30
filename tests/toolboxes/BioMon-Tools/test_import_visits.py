@@ -34,15 +34,9 @@ def _load_dotenv(path: Path) -> None:
 _load_dotenv(REPOSITORY_ROOT / ".env")
 
 VISITS_SAMPLE_DIR_VALUE = os.environ.get("MCDEP_VISITS_SAMPLE_DIR")
-VISITS_SAMPLE_DIR = (
-    Path(VISITS_SAMPLE_DIR_VALUE).expanduser()
-    if VISITS_SAMPLE_DIR_VALUE
-    else None
-)
+VISITS_SAMPLE_DIR = Path(VISITS_SAMPLE_DIR_VALUE).expanduser() if VISITS_SAMPLE_DIR_VALUE else None
 REPRESENTATIVE_WORKBOOK = (
-    VISITS_SAMPLE_DIR / "20261218 Final DEP 2026.xlsx"
-    if VISITS_SAMPLE_DIR
-    else None
+    VISITS_SAMPLE_DIR / "20261218 Final DEP 2026.xlsx" if VISITS_SAMPLE_DIR else None
 )
 RUN_OPTIONAL_INTEGRATION = os.environ.get("RUN_OPTIONAL_INTEGRATION") == "1"
 
@@ -64,9 +58,7 @@ def test_required_visit_fields():
         "VISIT_DATE",
         "VISIT_TYPE",
     )
-    optional_fields = import_visits_mod.ALLOWED_FIELDS - set(
-        import_visits_mod.REQUIRED_FIELDS
-    )
+    optional_fields = import_visits_mod.ALLOWED_FIELDS - set(import_visits_mod.REQUIRED_FIELDS)
     assert "STATION" not in optional_fields
     assert "SAMPLEABLE" in optional_fields
 
@@ -126,9 +118,7 @@ def test_visit_schema_rejects_missing_sheet(tmp_path):
             index=False,
         )
 
-    errors, _warnings = import_visits_mod.validate_visits_excel_schema(
-        str(xlsx_path)
-    )
+    errors, _warnings = import_visits_mod.validate_visits_excel_schema(str(xlsx_path))
     assert any("Missing required sheet 'Visits'" in error for error in errors)
 
 
@@ -137,15 +127,15 @@ def test_visit_schema_rejects_missing_and_extraneous_fields(tmp_path):
 
     xlsx_path = tmp_path / "invalid_visits.xlsx"
     with pd.ExcelWriter(xlsx_path, engine="openpyxl") as writer:
-        pd.DataFrame({
-            "STATION": ["S1"],
-            "VISIT_DATE": ["2026-01-01"],
-            "FC_SPECIES": ["bluegill"],
-        }).to_excel(writer, sheet_name="Visits", index=False)
+        pd.DataFrame(
+            {
+                "STATION": ["S1"],
+                "VISIT_DATE": ["2026-01-01"],
+                "FC_SPECIES": ["bluegill"],
+            }
+        ).to_excel(writer, sheet_name="Visits", index=False)
 
-    errors, _warnings = import_visits_mod.validate_visits_excel_schema(
-        str(xlsx_path)
-    )
+    errors, _warnings = import_visits_mod.validate_visits_excel_schema(str(xlsx_path))
     assert any("missing required field" in error.lower() for error in errors)
     assert any("FC_SPECIES" in error for error in errors)
 
@@ -155,17 +145,17 @@ def test_visit_schema_accepts_required_and_optional_fields(tmp_path):
 
     xlsx_path = tmp_path / "valid_visits.xlsx"
     with pd.ExcelWriter(xlsx_path, engine="openpyxl") as writer:
-        pd.DataFrame({
-            "STATION": ["S1"],
-            "VISIT_DATE": ["2026-01-01"],
-            "VISIT_TYPE": ["BIF"],
-            "PC_PH": [7.2],
-            "RHAB_NOTES": ["No issues"],
-        }).to_excel(writer, sheet_name="Visits", index=False)
+        pd.DataFrame(
+            {
+                "STATION": ["S1"],
+                "VISIT_DATE": ["2026-01-01"],
+                "VISIT_TYPE": ["BIF"],
+                "PC_PH": [7.2],
+                "RHAB_NOTES": ["No issues"],
+            }
+        ).to_excel(writer, sheet_name="Visits", index=False)
 
-    errors, _warnings = import_visits_mod.validate_visits_excel_schema(
-        str(xlsx_path)
-    )
+    errors, _warnings = import_visits_mod.validate_visits_excel_schema(str(xlsx_path))
     assert not errors
 
 
@@ -186,9 +176,7 @@ def test_sample_status_values_follow_visit_type():
 
 
 def test_synthesized_sample_workbook_validates(synth_visits_workbook):
-    errors, warnings = import_visits_mod.validate_visits_excel_schema(
-        str(synth_visits_workbook)
-    )
+    errors, warnings = import_visits_mod.validate_visits_excel_schema(str(synth_visits_workbook))
 
     assert not errors
     assert synth_visits_workbook.stat().st_size > 0
@@ -204,10 +192,8 @@ def test_synthesized_sample_workbook_validates(synth_visits_workbook):
 def test_representative_dep_2026_workbook(tmp_path):
     assert REPRESENTATIVE_WORKBOOK is not None
 
-    original_errors, _original_warnings = (
-        import_visits_mod.validate_visits_excel_schema(
-            str(REPRESENTATIVE_WORKBOOK)
-        )
+    original_errors, _original_warnings = import_visits_mod.validate_visits_excel_schema(
+        str(REPRESENTATIVE_WORKBOOK)
     )
     assert not original_errors
 
@@ -219,19 +205,13 @@ def test_representative_dep_2026_workbook(tmp_path):
         workbook.to_excel(writer, sheet_name="Visits", index=False)
 
     validation_xlsx = tmp_path / "representative_visits.xlsx"
-    errors, _warnings = import_visits_mod.validate_visits_excel_schema(
-        str(validation_xlsx)
-    )
+    errors, _warnings = import_visits_mod.validate_visits_excel_schema(str(validation_xlsx))
     assert not errors
 
     sampleable_codes = []
     for value in workbook["SAMPLEABLE"].dropna():
-        sampleable_codes.append(
-            import_visits_mod.normalize_sampleable_value(value)
-        )
-    assert set(sampleable_codes).issubset(
-        import_visits_mod.SAMPLEABLE_VALUES
-    )
+        sampleable_codes.append(import_visits_mod.normalize_sampleable_value(value))
+    assert set(sampleable_codes).issubset(import_visits_mod.SAMPLEABLE_VALUES)
 
     invalid_statuses = [
         (row["SAMPLE_STATUS"], row["VISIT_TYPE"])
@@ -264,10 +244,7 @@ def test_representative_dep_2026_duckdb_transformation():
         "VISIT_DATE TIMESTAMP",
         "VISIT_TYPE VARCHAR",
     ]
-    for field in sorted(
-        import_visits_mod.ALLOWED_FIELDS
-        - set(import_visits_mod.REQUIRED_FIELDS)
-    ):
+    for field in sorted(import_visits_mod.ALLOWED_FIELDS - set(import_visits_mod.REQUIRED_FIELDS)):
         if field in import_visits_mod.INTEGER_FIELDS:
             field_type = "INTEGER"
         elif field in import_visits_mod.FLOAT_FIELDS:
@@ -278,9 +255,7 @@ def test_representative_dep_2026_duckdb_transformation():
             field_type = "VARCHAR"
         raw_columns.append(f'"{field}" {field_type}')
 
-    con.execute(
-        "CREATE TABLE raw_visits (" + ", ".join(raw_columns) + ");"
-    )
+    con.execute("CREATE TABLE raw_visits (" + ", ".join(raw_columns) + ");")
     con.execute(
         f"""
         CREATE TEMP TABLE _stg_visits AS
@@ -293,10 +268,7 @@ def test_representative_dep_2026_duckdb_transformation():
     )
 
     select_items = [
-        (
-            f"'{REPRESENTATIVE_WORKBOOK.name.replace(chr(39), chr(39) * 2)}'"
-            " AS SOURCE_FILE"
-        ),
+        (f"'{REPRESENTATIVE_WORKBOOK.name.replace(chr(39), chr(39) * 2)}' AS SOURCE_FILE"),
         "TRIM(STATION::VARCHAR) AS STATION",
         (
             "COALESCE("
@@ -321,25 +293,16 @@ def test_representative_dep_2026_duckdb_transformation():
         "UPPER(TRIM(VISIT_TYPE::VARCHAR)) AS VISIT_TYPE",
     ]
     stg_columns = {
-        str(row[1]).upper()
-        for row in con.execute(
-            "PRAGMA table_info('_stg_visits')"
-        ).fetchall()
+        str(row[1]).upper() for row in con.execute("PRAGMA table_info('_stg_visits')").fetchall()
     }
 
-    for field in sorted(
-        import_visits_mod.ALLOWED_FIELDS
-        - set(import_visits_mod.REQUIRED_FIELDS)
-    ):
+    for field in sorted(import_visits_mod.ALLOWED_FIELDS - set(import_visits_mod.REQUIRED_FIELDS)):
         if field not in stg_columns:
             select_items.append(f'NULL AS "{field}"')
         elif field == "SAMPLEABLE":
             cases = "\n".join(
-                f"WHEN LOWER(TRIM(\"SAMPLEABLE\"::VARCHAR)) "
-                f"= '{label}' THEN '{code}'"
-                for label, code in (
-                    import_visits_mod.SAMPLEABLE_LABEL_TO_CODE.items()
-                )
+                f"WHEN LOWER(TRIM(\"SAMPLEABLE\"::VARCHAR)) = '{label}' THEN '{code}'"
+                for label, code in (import_visits_mod.SAMPLEABLE_LABEL_TO_CODE.items())
             )
             select_items.append(
                 "CASE "
@@ -349,28 +312,21 @@ def test_representative_dep_2026_duckdb_transformation():
             )
         elif field in import_visits_mod.INTEGER_FIELDS:
             select_items.append(
-                f'TRY_CAST(NULLIF(TRIM("{field}"::VARCHAR), \'\') '
-                f"AS INTEGER) AS \"{field}\""
+                f'TRY_CAST(NULLIF(TRIM("{field}"::VARCHAR), \'\') AS INTEGER) AS "{field}"'
             )
         elif field in import_visits_mod.FLOAT_FIELDS:
             select_items.append(
-                f'TRY_CAST(NULLIF(TRIM("{field}"::VARCHAR), \'\') '
-                f"AS DOUBLE) AS \"{field}\""
+                f'TRY_CAST(NULLIF(TRIM("{field}"::VARCHAR), \'\') AS DOUBLE) AS "{field}"'
             )
         elif field in import_visits_mod.DATETIME_FIELDS:
             select_items.append(
-                f'TRY_CAST(NULLIF(TRIM("{field}"::VARCHAR), \'\') '
-                f"AS TIMESTAMP) AS \"{field}\""
+                f'TRY_CAST(NULLIF(TRIM("{field}"::VARCHAR), \'\') AS TIMESTAMP) AS "{field}"'
             )
         else:
-            select_items.append(
-                f'NULLIF(TRIM("{field}"::VARCHAR), \'\') AS "{field}"'
-            )
+            select_items.append(f'NULLIF(TRIM("{field}"::VARCHAR), \'\') AS "{field}"')
 
     con.execute(
-        "INSERT INTO raw_visits\nSELECT "
-        + ",\n".join(select_items)
-        + "\nFROM _stg_visits;"
+        "INSERT INTO raw_visits\nSELECT " + ",\n".join(select_items) + "\nFROM _stg_visits;"
     )
     assert con.execute("SELECT COUNT(*) FROM raw_visits").fetchone()[0] == 120
 

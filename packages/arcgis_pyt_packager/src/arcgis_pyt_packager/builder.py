@@ -72,9 +72,7 @@ def process_code_and_imports(source_code: str) -> tuple[str, set[str], set[str]]
             end = node.end_lineno or node.lineno
             extracted_imports.add("\n".join(lines[node.lineno - 1 : end]))
 
-    cleaned_lines = [
-        line for index, line in enumerate(lines) if index not in lines_to_remove
-    ]
+    cleaned_lines = [line for index, line in enumerate(lines) if index not in lines_to_remove]
     return "\n".join(cleaned_lines).strip(), extracted_imports, required_utils
 
 
@@ -125,8 +123,7 @@ def _resolve_utilities(
             utils_code_blocks.append(f"# --- src/utils/{util_name}.py ---\n{cleaned}")
         else:
             raise BuildError(
-                f"Utility '{util_name}' imported but not found as "
-                f"{util_file} or package directory"
+                f"Utility '{util_name}' imported but not found as {util_file} or package directory"
             )
 
     return utils_code_blocks, resolved_utils
@@ -183,19 +180,13 @@ class Toolbox(object):
         self.tools = [{classes_list}]
 """
         assembled = (
-            f"{imports_header}\n\n"
-            f"{combined_utils_code}\n\n"
-            f"{combined_tools_code}\n"
-            f"{toolbox_wrapper}"
+            f"{imports_header}\n\n{combined_utils_code}\n\n{combined_tools_code}\n{toolbox_wrapper}"
         )
         compile(assembled, f"{toolbox_dir.name}.pyt", "exec")
 
         output_path = config.dist_dir / f"{toolbox_dir.name}.pyt"
         output_path.write_text(assembled, encoding="utf-8")
         output_paths.append(output_path)
-        print(
-            f"Successfully built: {output_path} | "
-            f"Utilities injected: {sorted(resolved_utils)}"
-        )
+        print(f"Successfully built: {output_path} | Utilities injected: {sorted(resolved_utils)}")
 
     return output_paths

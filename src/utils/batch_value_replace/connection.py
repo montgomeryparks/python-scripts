@@ -29,17 +29,11 @@ def connect_gis(config: BatchValueReplaceConfig) -> GIS:
     logger.info(f"Connecting to active portal URL: {portal_url or 'pro'}")
     try:
         if portal_url:
-            gis = (
-                GIS(url=portal_url, token=token)
-                if token
-                else GIS(url=portal_url)
-            )
+            gis = GIS(url=portal_url, token=token) if token else GIS(url=portal_url)
         else:
             gis = GIS("pro")
         logger.info(f"Successfully connected to active portal: {gis.url}")
         return gis
     except Exception as e:
         logger.error(f"Failed to connect to active portal '{portal_url}': {e}")
-        raise ConnectionError(
-            f"Failed to connect to active portal '{portal_url}': {e}"
-        ) from e
+        raise ConnectionError(f"Failed to connect to active portal '{portal_url}': {e}") from e

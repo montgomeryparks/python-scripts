@@ -85,7 +85,7 @@ class ExecuteDuckDBSQL:
         query = None
         if sql_file:
             try:
-                with open(sql_file, "r", encoding="utf-8") as f:
+                with open(sql_file, encoding="utf-8") as f:
                     query = f.read()
             except (OSError, UnicodeError) as e:
                 file_param.setErrorMessage(f"Could not read file: {e}")
@@ -122,9 +122,7 @@ class ExecuteDuckDBSQL:
                                 if getattr(lyr, "isFeatureLayer", False):
                                     fields.append("GEOM GEOMETRY")
                                 if fields:
-                                    con.execute(
-                                        f"CREATE TABLE {clean_name} ({', '.join(fields)})"
-                                    )
+                                    con.execute(f"CREATE TABLE {clean_name} ({', '.join(fields)})")
                 except (OSError, RuntimeError, duckdb.Error):
                     pass
 
@@ -175,14 +173,12 @@ class ExecuteDuckDBSQL:
             return
 
         if sql_file:
-            with open(sql_file, "r", encoding="utf-8") as f:
+            with open(sql_file, encoding="utf-8") as f:
                 query = f.read()
         elif query_text:
             query = query_text
         else:
-            logger.error(
-                "You must provide either a SQL query string or load a .sql file."
-            )
+            logger.error("You must provide either a SQL query string or load a .sql file.")
             return
 
         aprx = arcpy.mp.ArcGISProject("CURRENT")
@@ -254,9 +250,7 @@ class ExecuteDuckDBSQL:
             cursor_where = sanitize_where_clause(lyr, raw_filter)
 
             if cursor_where:
-                logger.info(
-                    f"Applying native Geodatabase filter to {clean_name}: {cursor_where}"
-                )
+                logger.info(f"Applying native Geodatabase filter to {clean_name}: {cursor_where}")
 
             layer_fields = layer_field_map[clean_name]
             selected_field_names = get_referenced_fields(query, layer_fields)
@@ -264,9 +258,7 @@ class ExecuteDuckDBSQL:
             spatial_filter = None
             if cumulative_extent and getattr(lyr, "isFeatureLayer", False):
                 spatial_filter = cumulative_extent
-                logger.info(
-                    f"Pushing down spatial bounding box filter to '{clean_name}'"
-                )
+                logger.info(f"Pushing down spatial bounding box filter to '{clean_name}'")
 
             try:
                 df = featureclass_to_df(
@@ -287,9 +279,7 @@ class ExecuteDuckDBSQL:
                     and "GEOMWKB" in df.columns
                 ):
                     try:
-                        extents = [
-                            arcpy.FromWKB(bytes(w)).extent for w in df["GEOMWKB"] if w
-                        ]
+                        extents = [arcpy.FromWKB(bytes(w)).extent for w in df["GEOMWKB"] if w]
                         if extents:
                             minx = min(e.XMin for e in extents)
                             miny = min(e.YMin for e in extents)
@@ -314,16 +304,16 @@ class ExecuteDuckDBSQL:
                                 else layer_env
                             )
                     except (TypeError, ValueError, RuntimeError) as e:
-                        logger.warning(
-                            f"Could not calculate extent for {clean_name}: {e}"
-                        )
+                        logger.warning(f"Could not calculate extent for {clean_name}: {e}")
 
                 if df.empty:
                     logger.warning(
                         f"Layer '{clean_name}' returned 0 rows with the current filter/selection. Creating empty view."
                     )
                     # Register dummy schema so downstream queries don't fail with Catalog Error
-                    col_defs = [f'"{col}" VARCHAR' for col in selected_field_names if col != "GEOMWKB"]
+                    col_defs = [
+                        f'"{col}" VARCHAR' for col in selected_field_names if col != "GEOMWKB"
+                    ]
                     if getattr(lyr, "isFeatureLayer", False):
                         col_defs.append("GEOM GEOMETRY")
                     con.execute(f"CREATE TABLE {clean_name} ({', '.join(col_defs)})")
@@ -344,9 +334,7 @@ class ExecuteDuckDBSQL:
 
                 logger.info(f"Registered {clean_name} ({len(df)} rows)")
             except (TypeError, ValueError, RuntimeError, duckdb.Error) as e:
-                logger.warning(
-                    f"Failed to register {lyr.name}: {str(e).splitlines()[0]}"
-                )
+                logger.warning(f"Failed to register {lyr.name}: {str(e).splitlines()[0]}")
 
         arcpy.SetProgressorLabel("Executing DuckDB SQL and writing to map dataset...")
         logger.info("Executing DuckDB SQL...")
@@ -362,10 +350,7 @@ class ExecuteDuckDBSQL:
             )
         except (duckdb.Error, ValueError) as e:
             clean_msg = (
-                str(e)
-                .split("\n")[0]
-                .replace("Binder Error: ", "")
-                .replace("Parser Error: ", "")
+                str(e).split("\n")[0].replace("Binder Error: ", "").replace("Parser Error: ", "")
             )
             logger.error(f"SQL Error: {clean_msg}")
             return

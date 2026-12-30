@@ -70,9 +70,7 @@ class PromptDuckDBSQL:
                         "Max Distinct Values must be between 1 and 10000."
                     )
             except ValueError:
-                max_distinct_param.setErrorMessage(
-                    "Max Distinct Values must be a whole number."
-                )
+                max_distinct_param.setErrorMessage("Max Distinct Values must be a whole number.")
 
     def isLicensed(self):
         return True
@@ -166,9 +164,7 @@ class PromptDuckDBSQL:
             "2. **SQL Dialect & Extensions**: Assume **DuckDB** SQL syntax with the DuckDB **Spatial Extension** already installed and loaded (`INSTALL spatial; LOAD spatial;`)."
         )
         lines.append("3. **Table & Column Naming Conventions**:")
-        lines.append(
-            "   - Active map layers and tables are available as tables in DuckDB."
-        )
+        lines.append("   - Active map layers and tables are available as tables in DuckDB.")
         lines.append(
             "   - Table names correspond to layer/table names with spaces replaced by underscores (e.g., `My Layer Name` -> `My_Layer_Name`)."
         )
@@ -261,9 +257,7 @@ class PromptDuckDBSQL:
                     with arcpy.da.SearchCursor(lyr, cursor_fields) as cur:
                         rows = list(cur)
                     for tf in text_fields:
-                        samples = self._sample_distinct(
-                            cursor_fields, rows, tf, max_distinct
-                        )
+                        samples = self._sample_distinct(cursor_fields, rows, tf, max_distinct)
                         lines.append(f"**{tf}** ({len(samples)} distinct)")
                         lines.append("")
                         if samples:

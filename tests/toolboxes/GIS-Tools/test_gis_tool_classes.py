@@ -111,8 +111,11 @@ def test_find_web_maps_ignores_nonmatching_map(gis_tool_modules):
         def get_data(_include_data):
             return {"name": "No target URL"}
 
-    assert tool._analyze_map(
-        WebMap(),
-        r"https://services\.example\.test",
-        "https://example.test",
-    ) is None
+    assert (
+        tool._analyze_map(
+            WebMap(),
+            r"https://services\.example\.test",
+            "https://example.test",
+        )
+        is None
+    )

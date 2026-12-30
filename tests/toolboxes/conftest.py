@@ -87,22 +87,21 @@ def gis_tool_modules():
         ("find_web_maps", "src/toolboxes/GIS-Tools/FindWebMapsUsingServices.py"),
         ("update_geographic_fields", "src/toolboxes/GIS-Tools/UpdateGeographicFields.py"),
     )
-    return {
-        name: load_toolbox_module(path, f"test_{name}")
-        for name, path in paths
-    }
+    return {name: load_toolbox_module(path, f"test_{name}") for name, path in paths}
 
 
-@pytest.fixture(params=[
-    "src/toolboxes/Analytics-Tools/ImportSynapseSchema.py",
-    "src/toolboxes/Champions-Tools/ExecuteDuckDBSQL.py",
-    "src/toolboxes/Champions-Tools/PromptDuckDBSQL.py",
-    "src/toolboxes/GIS-Tools/AddGeographicFields.py",
-    "src/toolboxes/GIS-Tools/BatchCalculateField.py",
-    "src/toolboxes/GIS-Tools/MatchFieldAliases.py",
-    "src/toolboxes/GIS-Tools/FindWebMapsUsingServices.py",
-    "src/toolboxes/GIS-Tools/UpdateGeographicFields.py",
-])
+@pytest.fixture(
+    params=[
+        "src/toolboxes/Analytics-Tools/ImportSynapseSchema.py",
+        "src/toolboxes/Champions-Tools/ExecuteDuckDBSQL.py",
+        "src/toolboxes/Champions-Tools/PromptDuckDBSQL.py",
+        "src/toolboxes/GIS-Tools/AddGeographicFields.py",
+        "src/toolboxes/GIS-Tools/BatchCalculateField.py",
+        "src/toolboxes/GIS-Tools/MatchFieldAliases.py",
+        "src/toolboxes/GIS-Tools/FindWebMapsUsingServices.py",
+        "src/toolboxes/GIS-Tools/UpdateGeographicFields.py",
+    ]
+)
 def toolbox_module(request):
     module_name = "test_" + Path(request.param).stem.lower()
     return load_toolbox_module(request.param, module_name)
@@ -177,19 +176,11 @@ def synth_dep_workbook(tmp_path, import_dep_data_tool):
     output = tmp_path / "synthesized_dep.xlsx"
     with pd.ExcelWriter(output, engine="openpyxl") as writer:
         for sheet_name in sheets:
-            required_columns = list(
-                import_dep_data_tool.REQUIRED_SCHEMA[sheet_name]
-            )
+            required_columns = list(import_dep_data_tool.REQUIRED_SCHEMA[sheet_name])
             actual_columns = sample_columns.get(sheet_name, [])
             columns = list(dict.fromkeys(required_columns + actual_columns))
             frame = pd.DataFrame(
-                [
-                    {
-                        column: _synthetic_value(column)
-                        for column in columns
-                    }
-                    for _ in range(2)
-                ],
+                [{column: _synthetic_value(column) for column in columns} for _ in range(2)],
                 columns=columns,
             )
             frame.to_excel(writer, sheet_name=sheet_name, index=False)
@@ -217,13 +208,7 @@ def synth_visits_workbook(tmp_path, import_visits_tool):
 
     output = tmp_path / "synthesized_visits.xlsx"
     frame = pd.DataFrame(
-        [
-            {
-                column: _synthetic_value(column)
-                for column in columns
-            }
-            for _ in range(2)
-        ],
+        [{column: _synthetic_value(column) for column in columns} for _ in range(2)],
         columns=columns,
     )
     frame.to_excel(output, sheet_name="Visits", index=False)
@@ -247,9 +232,7 @@ def synapse_metadata_csv(tmp_path):
 def sample_sql_file(tmp_path):
     output = tmp_path / "sample.sql"
     output.write_text(
-        "SELECT PARK_NAME, COUNT(*) AS feature_count\n"
-        "FROM Test_Layer\n"
-        "GROUP BY PARK_NAME\n",
+        "SELECT PARK_NAME, COUNT(*) AS feature_count\nFROM Test_Layer\nGROUP BY PARK_NAME\n",
         encoding="utf-8",
     )
     return output

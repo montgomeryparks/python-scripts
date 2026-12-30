@@ -10,6 +10,4 @@ repos:
     hooks:
       - id: ruff-check
         args: [--fix]
-        files: ^(packages/arcgis_pyt_packager/.*\.py|tests/conftest\.py|tests/test_.*\.py)$
       - id: ruff-format
-        files: ^(packages/arcgis_pyt_packager/.*\.py|tests/conftest\.py|tests/test_.*\.py)$

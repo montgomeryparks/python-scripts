@@ -7,9 +7,7 @@ import urllib3
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 
-def setup_logging(
-    log_file: Path | None = None, level: int = logging.INFO
-) -> logging.Logger:
+def setup_logging(log_file: Path | None = None, level: int = logging.INFO) -> logging.Logger:
     logger = logging.getLogger("batch_value_replace")
     logger.setLevel(level)
     logger.handlers.clear()
