@@ -624,6 +624,38 @@ def _quote_sql_identifier(field: str) -> str:
     return '"' + field.replace('"', '""') + '"'
 
 
+def bulk_upload_data_notes_sql() -> str:
+    """Build SQL that appends the Import Visits bulk-upload watermark.
+
+    Returns:
+        SQL expression that preserves existing text before an earlier bulk
+        upload marker, includes supplied workbook text, and appends the current
+        date watermark. The expression is only executed when DATA_NOTES was
+        included in the workbook.
+    """
+    return """
+        CASE
+            WHEN "_IMPORT_FIELD_DATA_NOTES" THEN
+                CONCAT_WS(
+                    ' ',
+                    NULLIF(
+                        TRIM(
+                            SPLIT_PART(
+                                COALESCE(ve.DATA_NOTES, ''),
+                                'Bulk upload as of',
+                                1
+                            )
+                        ),
+                        ''
+                    ),
+                    NULLIF(TRIM(COALESCE(r.DATA_NOTES, '')), ''),
+                    'Bulk upload as of ' || CURRENT_DATE || '.'
+                )
+            ELSE r.DATA_NOTES
+        END
+    """
+
+
 def _import_field_flag(field: str) -> str:
     """Return the internal per-row flag name for an imported workbook field."""
     return "_IMPORT_FIELD_" + field
@@ -697,6 +729,8 @@ def _build_upload_projection(
         columns.append('"GlobalID"')
     columns.extend(['"STATION"', '"VISIT_DATE"', '"VISIT_TYPE"'])
     for field in SURVEY_FORM_FIELD_ORDER:
+        if field in {"STATION", "VISIT_DATE", "VISIT_TYPE"}:
+            continue
         if field in imported_fields:
             columns.append(_quote_sql_identifier(field))
             flag = _import_field_flag(field)
@@ -1020,7 +1054,8 @@ class ImportVisits:
                 """
                     CREATE OR REPLACE TABLE visits AS
                     SELECT
-                        r.*
+                        r.* EXCLUDE (DATA_NOTES)
+                        , """ + bulk_upload_data_notes_sql() + """ AS DATA_NOTES
                         , ve.GlobalID
                         , COALESCE(ve.geom, s.geom) AS GEOM
                         , ST_X(COALESCE(ve.geom, s.geom)) AS x

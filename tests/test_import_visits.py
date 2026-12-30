@@ -87,6 +87,14 @@ def test_upload_projection_preserves_form_order():
     assert projection.index('"SAMPLEABLE"') < projection.index('"DATA_NOTES"')
 
 
+def test_bulk_upload_watermark_expression():
+    expression = import_visits_mod.bulk_upload_data_notes_sql()
+
+    assert "Bulk upload as of" in expression
+    assert "SPLIT_PART" in expression
+    assert '"_IMPORT_FIELD_DATA_NOTES"' in expression
+
+
 def test_multi_value_parameter_falls_back_to_values():
     class MultiValueParameter:
         valueAsText = None
