@@ -1,6 +1,6 @@
 from unittest.mock import Mock
 
-from src.utils import data_conversion
+from src.utils import auth, data_conversion
 
 
 class _Response:
@@ -56,3 +56,33 @@ def test_run_apply_edits_passes_timeout(monkeypatch):
 
     assert results == [{"objectId": 1, "success": True}]
     assert post.call_args.kwargs["timeout"] == 23
+
+
+def test_portal_token_result_reports_signed_in(monkeypatch):
+    monkeypatch.setattr(auth.arcpy, "GetSigninToken", lambda: {"token": "test-token"})
+
+    result = auth.get_portal_token_status()
+
+    assert result.status == "SIGNED_IN"
+    assert result.token == "test-token"
+
+
+def test_portal_token_result_reports_not_signed_in(monkeypatch):
+    monkeypatch.setattr(auth.arcpy, "GetSigninToken", lambda: None)
+
+    result = auth.get_portal_token_status()
+
+    assert result.status == "NOT_SIGNED_IN"
+    assert result.token == ""
+
+
+def test_portal_token_result_reports_arcpy_error(monkeypatch):
+    def fail():
+        raise RuntimeError("sign-in unavailable")
+
+    monkeypatch.setattr(auth.arcpy, "GetSigninToken", fail)
+
+    result = auth.get_portal_token_status()
+
+    assert result.status == "ERROR"
+    assert "sign-in unavailable" in result.detail

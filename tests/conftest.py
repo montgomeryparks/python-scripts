@@ -56,6 +56,7 @@ def _install_arcpy_stub():
     arcpy.AddMessage = lambda message: None
     arcpy.AddWarning = lambda message: None
     arcpy.AddError = lambda message: None
+    arcpy.GetSigninToken = lambda: None
     arcpy.SetProgressor = lambda *args, **kwargs: None
     arcpy.ResetProgressor = lambda: None
     arcpy.SetProgressorLabel = lambda *args, **kwargs: None
