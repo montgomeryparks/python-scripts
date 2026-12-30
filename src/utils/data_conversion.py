@@ -299,12 +299,28 @@ def featureclass_to_df(
 
 
 def map_pandas_dtype_to_arcpy(dtype):
+    """Map a pandas dtype to an ArcGIS field type.
+
+    The Paint Branch failure reached downstream data conversion with a string
+    dtype that was not explicitly recognized by the conversion branch. String
+    columns are now matched explicitly and represented as ArcGIS text fields,
+    while integer, floating-point, and datetime columns retain their native
+    mappings. Any remaining dtype defaults to ArcGIS text.
+
+    Args:
+        dtype: Pandas dtype returned for a result column.
+
+    Returns:
+        ArcGIS field type name.
+    """
     if pd.api.types.is_integer_dtype(dtype):
         return "LONG"
     elif pd.api.types.is_float_dtype(dtype):
         return "DOUBLE"
     elif pd.api.types.is_datetime64_any_dtype(dtype):
         return "DATE"
+    elif pd.api.types.is_string_dtype(dtype):
+        return "TEXT"
     return "TEXT"
 
 

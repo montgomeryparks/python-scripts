@@ -79,7 +79,77 @@ REQUIRED_SCHEMA: dict[str, list[str]] = {
 }
 
 
+def _get_excel_file_list(parameter) -> list[str]:
+    """Get workbook paths from an ArcGIS multi-value file parameter.
+
+    Resolves a failure that occurred because ``valueAsText`` can be
+    ``None`` for a multi-value ``DEFile`` parameter even though the parameter
+    exposes the selected workbooks through ``values``. The semicolon-separated
+    text form is retained as a fallback for ArcGIS installations or parameter
+    mocks that do not expose ``values``.
+
+    Args:
+        parameter: ArcGIS parameter object with ``valueAsText`` and/or
+            ``values`` attributes.
+
+    Returns:
+        Unique workbook paths without ArcGIS quote characters or whitespace.
+    """
+    raw_value = getattr(parameter, "valueAsText", None)
+    values = getattr(parameter, "values", None)
+
+    candidates = values if values else (raw_value if raw_value else [])
+    if isinstance(candidates, str):
+        candidates = candidates.split(";")
+
+    file_list: list[str] = []
+    for candidate in candidates:
+        if candidate is None:
+            continue
+        path = str(candidate).strip().strip("'").strip('"')
+        if path and path not in file_list:
+            file_list.append(path)
+    return file_list
+
+
+def _get_workbook_sheet_names(xlsx_path: str) -> set[str]:
+    """Read and close an Excel workbook to return its available sheet names.
+
+    This helper allows seasonal count sheets to be handled without assuming
+    that every workbook contains every sheet. It supports the missing-Benthics
+    summer workbook case while keeping PhysChem and Rhab validation unchanged.
+
+    Args:
+        xlsx_path: Path to an .xlsx workbook.
+
+    Returns:
+        Sheet names exactly as stored in the workbook.
+
+    Raises:
+        OSError: If the workbook cannot be opened or read.
+        ValueError: If pandas cannot parse the workbook.
+    """
+    workbook = pd.ExcelFile(xlsx_path)
+    try:
+        return {str(sheet_name) for sheet_name in workbook.sheet_names}
+    finally:
+        workbook.close()
+
+
 def validate_excel_schema(xlsx_path: str) -> tuple[list[str], list[str]]:
+    """Validate required sheets and fields in an MCDEP workbook.
+
+    PhysChem and Rhab are required because the tool uses them to construct
+    primary visits. Benthics and Fish are optional seasonal count sheets:
+    a missing sheet is valid and leaves the corresponding raw count table
+    empty. Present sheets are checked for their declared required fields.
+
+    Args:
+        xlsx_path: Path to an .xlsx workbook.
+
+    Returns:
+        A pair of lists containing schema errors and warnings.
+    """
     errors: list[str] = []
     warnings: list[str] = []
     file_name = os.path.basename(xlsx_path)
@@ -244,11 +314,9 @@ class ImportBioMonDEPExcel:
         param_xlsx = parameters[0]
         param_xlsx.clearMessage()
 
-        raw_files = param_xlsx.valueAsText
-        if not raw_files:
+        file_list = _get_excel_file_list(param_xlsx)
+        if not file_list:
             return
-
-        file_list = [f.strip("'") for f in raw_files.split(";")]
         all_errors = []
         all_warnings = []
 
@@ -289,8 +357,7 @@ class ImportBioMonDEPExcel:
 
         arcpy.env.overwriteOutput = True
 
-        raw_files = parameters[0].valueAsText
-        file_list = [f.strip("'") for f in raw_files.split(";")]
+        file_list = _get_excel_file_list(parameters[0])
         validate_only = bool(parameters[1].value)
 
         active_map = None
@@ -402,11 +469,7 @@ class ImportBioMonDEPExcel:
                     SELECT * FROM read_xlsx('{safe_target_file}', sheet='Rhab', all_varchar=true);
                 """)
 
-                workbook = pd.ExcelFile(target_file)
-                try:
-                    sheet_names = {str(sheet_name) for sheet_name in workbook.sheet_names}
-                finally:
-                    workbook.close()
+                sheet_names = _get_workbook_sheet_names(target_file)
 
                 benthics_insert = ""
                 if "Benthics" in sheet_names:
