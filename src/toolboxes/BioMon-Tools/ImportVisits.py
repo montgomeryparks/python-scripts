@@ -1,0 +1,861 @@
+import logging
+import os
+import traceback
+
+import arcpy
+import duckdb
+import pandas as pd
+
+from src.utils.arc_logging import setup_arcgis_logging
+from src.utils.auth import get_portal_token
+from src.utils.constants import URL_BIOMON_EDIT_FS, URL_BIOMON_STATIONS
+from src.utils.data_conversion import (
+    df_to_esri_features,
+    duckdb_to_memory,
+    featureservice_to_df,
+    run_apply_edits,
+)
+
+logger = logging.getLogger("biomon_tools")
+
+LAYERS = {"visits": 0}
+DEFAULT_WKID = 2248
+
+REQUIRED_FIELDS = ("STATION", "VISIT_DATE", "VISIT_TYPE")
+
+ALLOWED_FIELDS = {
+    "STATION",
+    "VISIT_DATE",
+    "VISIT_TYPE",
+    "SAMPLE_STATUS",
+    "SAMPLEABLE",
+    "CREW",
+    "CREW_COUNT",
+    "FISH_LEADER1",
+    "FISH_LEADER2",
+    "BEN_SAMPLER",
+    "BEN_SUBSAMPLER",
+    "BEN_TAXONOMIST1",
+    "BEN_TAXONOMIST2",
+    "FISH_TAXONOMIST1",
+    "FISH_TAXONOMIST2",
+    "HAB_ASSESSOR",
+    "HAB_ASSESSOR2",
+    "PC_TIME",
+    "PC_DO_SAT",
+    "PC_AIRTEMP_F",
+    "PC_AIRTEMP_C",
+    "PC_DO_CONC",
+    "PC_WATERTEMP_C",
+    "PC_COND",
+    "PC_PH",
+    "PC_CONDRAW",
+    "PC_TURB",
+    "PC_NOTES",
+    "PC_AIRTEMP_QUAL",
+    "PC_WATERTEMP_QUAL",
+    "PC_PH_QUAL",
+    "PC_DO_CONC_QUAL",
+    "PC_DO_SAT_QUAL",
+    "PC_COND_QUAL",
+    "PC_TURB_QUAL",
+    "SHOCK_TIME",
+    "SHOCK_COUNT",
+    "BIOMASS_1",
+    "BIOMASS_2",
+    "BIOMASS_3",
+    "BIOMASS_TOTAL_KG",
+    "RHAB_INSTREAMCOVER",
+    "RHAB_EPISUBSTRATE",
+    "RHAB_EMBEDDEDNESS",
+    "RHAB_CHANNELALT",
+    "RHAB_SEDDEPOSIT",
+    "RHAB_RIFFLEFREQ",
+    "RHAB_CHANNELFLOWSTATUS",
+    "RHAB_VEG_LB",
+    "RHAB_VEG_RB",
+    "RHAB_STABILITY_LB",
+    "RHAB_STABILITY_RB",
+    "RHAB_BUFFER_LB",
+    "RHAB_BUFFER_RB",
+    "RHAB_NOTES",
+    "BE_SEVERITY_LB",
+    "BE_SEVERITY_RB",
+    "BE_EXTENT_LB",
+    "BE_EXTENT_RB",
+    "BE_AVGHEIGHT_LB",
+    "BE_AVGHEIGHT_RB",
+    "BFS_SEVERITY",
+    "BFS_COBBLE",
+    "BFS_GRAVEL",
+    "BFS_SAND",
+    "BFS_SILTCLAY",
+    "WD_INSTREAM_WD",
+    "WD_DEWATERED_WD",
+    "WD_INSTREAM_RW",
+    "WD_DEWATERED_RW",
+    "DTM_WETTEDWIDTH_0M",
+    "DTM_THALWEGDEPTH_0M",
+    "DTM_WETTEDWIDTH_25M",
+    "DTM_THALWEGDEPTH_25M",
+    "DTM_WETTEDWIDTH_50M",
+    "DTM_THALWEGDEPTH_50M",
+    "DTM_WETTEDWIDTH_75M",
+    "DTM_THALWEGDEPTH_75M",
+    "DTM_DEPTH_MAX",
+    "DTM_WETTEDWIDTH_MAX",
+    "SC_RIFFLE",
+    "SC_BEDROCK",
+    "SC_BEAVERPOND",
+    "SC_RUNGLIDE",
+    "SC_BOULDER_LG",
+    "SC_CRAYFISHBURROW",
+    "SC_SHALLOWPOOL",
+    "SC_BOULDER_SM",
+    "SC_ORANGEFLOC",
+    "SC_DEEPPOOL",
+    "SC_COBBLE",
+    "SC_FILALGAE",
+    "SC_UNDERCUTBANK",
+    "SC_GRAVEL",
+    "SC_OVERHEADCOVER",
+    "SC_SAND",
+    "SC_BRAIDED",
+    "SC_SILTCLAY",
+    "SUHA_INSTREAMCOVER_MBSS",
+    "SUHA_RIFFLERUN_QUALITY",
+    "SUHA_EPIFAUNAL_MBSS",
+    "SUHA_RIFFLERUN_EXTENT",
+    "SUHA_VELDEPDIVERSITY",
+    "SUHA_EMBEDDEDNESS",
+    "SUHA_POOLGLIDEEDDY_QUALITY",
+    "SUHA_SHADING",
+    "SUHA_POOLGLIDEEDDY_EXTENT",
+    "SUHA_NOTES",
+    "EP_PLANTS",
+    "AV_SUBMERGED",
+    "AV_EMERGENT",
+    "AV_FLOATING",
+    "AV_NNI",
+    "AV_NOTES",
+    "DATA_ENTERER",
+    "DATA_ENTER_DATE",
+    "DATA_REVIEWER",
+    "DATA_REVIEW_DATE",
+    "DATA_NOTES",
+}
+
+VISIT_TYPES = {"BIB", "BIF", "HAB", "OTH", "NSA"}
+SAMPLEABLE_VALUES = {"S", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10"}
+PRESENCE_VALUES = {"A", "P", "E"}
+SEVERITY_VALUES = {"0", "1", "2", "3"}
+YES_NO_VALUES = {"Yes", "No"}
+EPA_QUALIFIER_VALUES = {"ARO", "EFA", "ERR", "FEQ", "ISP", "NRR", "NRS", "OTH", "XNC"}
+
+CHOICE_FIELDS = {
+    "VISIT_TYPE": VISIT_TYPES,
+    "SAMPLEABLE": SAMPLEABLE_VALUES,
+    "SC_RIFFLE": PRESENCE_VALUES,
+    "SC_BEDROCK": PRESENCE_VALUES,
+    "SC_BEAVERPOND": PRESENCE_VALUES,
+    "SC_RUNGLIDE": PRESENCE_VALUES,
+    "SC_BOULDER_LG": PRESENCE_VALUES,
+    "SC_CRAYFISHBURROW": PRESENCE_VALUES,
+    "SC_SHALLOWPOOL": PRESENCE_VALUES,
+    "SC_BOULDER_SM": PRESENCE_VALUES,
+    "SC_ORANGEFLOC": PRESENCE_VALUES,
+    "SC_DEEPPOOL": PRESENCE_VALUES,
+    "SC_COBBLE": PRESENCE_VALUES,
+    "SC_FILALGAE": PRESENCE_VALUES,
+    "SC_UNDERCUTBANK": PRESENCE_VALUES,
+    "SC_GRAVEL": PRESENCE_VALUES,
+    "SC_OVERHEADCOVER": PRESENCE_VALUES,
+    "SC_SAND": PRESENCE_VALUES,
+    "SC_BRAIDED": PRESENCE_VALUES,
+    "SC_SILTCLAY": PRESENCE_VALUES,
+    "AV_SUBMERGED": PRESENCE_VALUES,
+    "AV_EMERGENT": PRESENCE_VALUES,
+    "AV_FLOATING": PRESENCE_VALUES,
+    "AV_NNI": PRESENCE_VALUES,
+    "BE_SEVERITY_LB": SEVERITY_VALUES,
+    "BE_SEVERITY_RB": SEVERITY_VALUES,
+    "BFS_SEVERITY": SEVERITY_VALUES,
+    "BFS_COBBLE": YES_NO_VALUES,
+    "BFS_GRAVEL": YES_NO_VALUES,
+    "BFS_SAND": YES_NO_VALUES,
+    "BFS_SILTCLAY": YES_NO_VALUES,
+}
+
+RANGE_FIELDS_20 = (
+    "RHAB_INSTREAMCOVER",
+    "RHAB_EPISUBSTRATE",
+    "RHAB_EMBEDDEDNESS",
+    "RHAB_CHANNELALT",
+    "RHAB_SEDDEPOSIT",
+    "RHAB_RIFFLEFREQ",
+    "RHAB_CHANNELFLOWSTATUS",
+    "RHAB_VEG_LB",
+    "RHAB_VEG_RB",
+    "SUHA_INSTREAMCOVER_MBSS",
+    "SUHA_RIFFLERUN_QUALITY",
+    "SUHA_EPIFAUNAL_MBSS",
+    "SUHA_VELDEPDIVERSITY",
+    "SUHA_POOLGLIDEEDDY_QUALITY",
+)
+
+INTEGER_FIELDS = {
+    "CREW_COUNT",
+    "PC_AIRTEMP_F",
+    "PC_AIRTEMP_C",
+    "PC_COND",
+    "PC_CONDRAW",
+    "PC_TURB",
+    "SHOCK_TIME",
+    "SHOCK_COUNT",
+    "RHAB_INSTREAMCOVER",
+    "RHAB_EPISUBSTRATE",
+    "RHAB_EMBEDDEDNESS",
+    "RHAB_CHANNELALT",
+    "RHAB_SEDDEPOSIT",
+    "RHAB_RIFFLEFREQ",
+    "RHAB_CHANNELFLOWSTATUS",
+    "RHAB_VEG_LB",
+    "RHAB_VEG_RB",
+    "RHAB_STABILITY_LB",
+    "RHAB_STABILITY_RB",
+    "RHAB_BUFFER_LB",
+    "RHAB_BUFFER_RB",
+    "BE_SEVERITY_LB",
+    "BE_SEVERITY_RB",
+    "BE_EXTENT_LB",
+    "BE_EXTENT_RB",
+    "BFS_SEVERITY",
+    "WD_INSTREAM_WD",
+    "WD_DEWATERED_WD",
+    "WD_INSTREAM_RW",
+    "WD_DEWATERED_RW",
+    "DTM_THALWEGDEPTH_0M",
+    "DTM_THALWEGDEPTH_25M",
+    "DTM_THALWEGDEPTH_50M",
+    "DTM_THALWEGDEPTH_75M",
+    "DTM_DEPTH_MAX",
+    "SUHA_INSTREAMCOVER_MBSS",
+    "SUHA_RIFFLERUN_QUALITY",
+    "SUHA_EPIFAUNAL_MBSS",
+    "SUHA_RIFFLERUN_EXTENT",
+    "SUHA_VELDEPDIVERSITY",
+    "SUHA_POOLGLIDEEDDY_QUALITY",
+    "SUHA_POOLGLIDEEDDY_EXTENT",
+}
+
+FLOAT_FIELDS = {
+    "PC_DO_SAT",
+    "PC_DO_CONC",
+    "PC_WATERTEMP_C",
+    "PC_PH",
+    "BIOMASS_1",
+    "BIOMASS_2",
+    "BIOMASS_3",
+    "BIOMASS_TOTAL_KG",
+    "BE_AVGHEIGHT_LB",
+    "BE_AVGHEIGHT_RB",
+    "DTM_WETTEDWIDTH_0M",
+    "DTM_WETTEDWIDTH_25M",
+    "DTM_WETTEDWIDTH_50M",
+    "DTM_WETTEDWIDTH_75M",
+    "DTM_WETTEDWIDTH_MAX",
+    "SUHA_EMBEDDEDNESS",
+    "SUHA_SHADING",
+}
+
+DATETIME_FIELDS = {"DATA_ENTER_DATE", "DATA_REVIEW_DATE"}
+
+
+def _get_excel_file_list(parameter) -> list[str]:
+    """Resolve selected .xlsx paths from an ArcGIS multi-value parameter."""
+    raw_value = getattr(parameter, "valueAsText", None)
+    values = getattr(parameter, "values", None)
+    candidates = values if values else (raw_value if raw_value else [])
+
+    if isinstance(candidates, str):
+        candidates = candidates.split(";")
+
+    file_list: list[str] = []
+    for candidate in candidates:
+        if candidate is None:
+            continue
+        path = str(candidate).strip().strip("'").strip('"')
+        if path and path not in file_list:
+            file_list.append(path)
+    return file_list
+
+
+def validate_visits_excel_schema(xlsx_path: str) -> tuple[list[str], list[str]]:
+    """Validate a Survey123-style Visits workbook.
+
+    Args:
+        xlsx_path: Path to an .xlsx workbook.
+
+    Returns:
+        Schema error and warning lists.
+    """
+    errors: list[str] = []
+    warnings: list[str] = []
+    file_name = os.path.basename(xlsx_path)
+
+    try:
+        workbook = pd.ExcelFile(xlsx_path)
+        sheet_names = [str(name) for name in workbook.sheet_names]
+    except PermissionError:
+        return [f"[{file_name}] Permission denied: Close the workbook and try again."], []
+    except (OSError, ValueError, RuntimeError) as exc:
+        return [f"[{file_name}] Could not read Excel workbook: {exc}"], []
+    finally:
+        if "workbook" in locals():
+            workbook.close()
+
+    if "Visits" not in sheet_names:
+        return [f"[{file_name}] Missing required sheet 'Visits'."], []
+
+    try:
+        df_header = pd.read_excel(xlsx_path, sheet_name="Visits", nrows=0)
+    except (OSError, ValueError, KeyError, RuntimeError) as exc:
+        return [f"[{file_name}] Could not inspect the Visits sheet: {exc}"], []
+
+    actual_fields = [str(column).strip() for column in df_header.columns]
+    missing_fields = [field for field in REQUIRED_FIELDS if field not in actual_fields]
+    extraneous_fields = [field for field in actual_fields if field not in ALLOWED_FIELDS]
+
+    if missing_fields:
+        errors.append(
+            f"[{file_name}] Visits sheet is missing required field(s): "
+            f"{', '.join(missing_fields)}"
+        )
+    if extraneous_fields:
+        errors.append(
+            f"[{file_name}] Visits sheet contains extraneous/repeat field(s): "
+            f"{', '.join(extraneous_fields)}"
+        )
+
+    return errors, warnings
+
+
+def _clear_preview_datasets(active_map) -> None:
+    names = (
+        "preview_visits_update",
+        "preview_visits_insert",
+    )
+    if active_map is None:
+        return
+    for layer in active_map.listLayers():
+        if layer.name in names:
+            active_map.removeLayer(layer)
+    for table in active_map.listTables():
+        if table.name in names:
+            active_map.removeTable(table)
+    for name in names:
+        path = f"memory\\{name}"
+        if arcpy.Exists(path):
+            arcpy.management.Delete(path)
+
+
+def _refresh_visits_existing(con: duckdb.DuckDBPyConnection, token: str) -> None:
+    df_visits = featureservice_to_df(
+        f"{URL_BIOMON_EDIT_FS}/{LAYERS['visits']}",
+        out_fields=["GlobalID", "STATION", "VISIT_TYPE", "VISIT_DATE", "DATA_NOTES"],
+        token=token,
+    )
+    if df_visits.empty:
+        con.execute("""
+            CREATE OR REPLACE TABLE visits_existing (
+                GlobalID VARCHAR,
+                STATION VARCHAR,
+                VISIT_TYPE VARCHAR,
+                VISIT_DATE TIMESTAMP,
+                DATA_NOTES VARCHAR,
+                geom GEOMETRY
+            );
+        """)
+        return
+
+    con.register("df_visits", df_visits)
+    con.execute("""
+        CREATE OR REPLACE TABLE visits_existing AS
+        SELECT
+            * EXCLUDE (GEOMWKB, VISIT_DATE)
+            , CAST(epoch_ms(VISIT_DATE::BIGINT)::DATE AS TIMESTAMP) + INTERVAL 12 HOUR AS VISIT_DATE
+            , ST_GeomFromWKB(GEOMWKB) AS geom
+        FROM df_visits;
+    """)
+
+
+class ImportVisits:
+    def __init__(self):
+        self.label = "Import Visits"
+        self.description = (
+            "Uploads one or more Survey123-style Visits sheets to the "
+            "Biological Monitoring Visits feature layer."
+        )
+        self.canRunInBackground = False
+
+    def getParameterInfo(self):
+        in_xlsx = arcpy.Parameter(
+            displayName="Input Biological Monitoring Visits Excel File(s) (.xlsx)",
+            name="in_excel_files",
+            datatype="DEFile",
+            parameterType="Required",
+            direction="Input",
+            multiValue=True,
+        )
+        in_xlsx.filter.list = ["xlsx"]
+
+        validate_only = arcpy.Parameter(
+            displayName="Validate Only (Preview Inserts/Updates)",
+            name="validate_only",
+            datatype="GPBoolean",
+            parameterType="Optional",
+            direction="Input",
+        )
+        validate_only.value = True
+
+        preview_output = arcpy.Parameter(
+            displayName="Preview Datasets",
+            name="out_preview_datasets",
+            datatype=["GPFeatureLayer", "GPTableView"],
+            parameterType="Derived",
+            direction="Output",
+            multiValue=True,
+        )
+        return [in_xlsx, validate_only, preview_output]
+
+    def isLicensed(self):
+        return True
+
+    def updateParameters(self, parameters):
+        return
+
+    def updateMessages(self, parameters):
+        param_xlsx = parameters[0]
+        param_xlsx.clearMessage()
+        file_list = _get_excel_file_list(param_xlsx)
+        if not file_list:
+            return
+
+        errors: list[str] = []
+        warnings: list[str] = []
+        for path in file_list:
+            if not os.path.exists(path):
+                errors.append(f"[{os.path.basename(path)}] File does not exist.")
+            elif not path.lower().endswith(".xlsx"):
+                errors.append(f"[{os.path.basename(path)}] Input must be an .xlsx workbook.")
+            else:
+                file_errors, file_warnings = validate_visits_excel_schema(path)
+                errors.extend(file_errors)
+                warnings.extend(file_warnings)
+
+        if errors:
+            param_xlsx.setErrorMessage(
+                "Excel Schema Validation Failed:\n - " + "\n - ".join(errors)
+            )
+        elif warnings:
+            param_xlsx.setWarningMessage(
+                "Excel Schema Warning:\n - " + "\n - ".join(warnings)
+            )
+
+    def execute(self, parameters, messages):
+        if not logger.handlers and not logging.getLogger().handlers:
+            setup_arcgis_logging(logging.DEBUG, "biomon_tools")
+        else:
+            logger.handlers.clear()
+            setup_arcgis_logging(logging.DEBUG, "biomon_tools")
+
+        arcpy.env.overwriteOutput = True
+        file_list = _get_excel_file_list(parameters[0])
+        validate_only = bool(parameters[1].value)
+
+        active_map = None
+        try:
+            active_map = arcpy.mp.ArcGISProject("CURRENT").activeMap
+            _clear_preview_datasets(active_map)
+        except OSError:
+            active_map = None
+
+        all_errors: list[str] = []
+        for path in file_list:
+            errors, warnings = validate_visits_excel_schema(path)
+            all_errors.extend(errors)
+            for warning in warnings:
+                logger.warning(warning)
+        if all_errors:
+            for error in all_errors:
+                logger.error(error)
+            raise arcpy.ExecuteError(
+                "Execution halted due to missing or extraneous Visits data fields."
+            )
+
+        con = duckdb.connect(database=":memory:")
+        con.execute("INSTALL spatial; LOAD spatial;")
+
+        try:
+            token = get_portal_token()
+            df_stations = featureservice_to_df(
+                URL_BIOMON_STATIONS,
+                out_fields=["STATION"],
+                token=token,
+            )
+            if df_stations.empty:
+                raise ValueError("Failed to retrieve station records.")
+
+            con.register("df_stations", df_stations)
+            con.execute("""
+                CREATE OR REPLACE TABLE stations AS
+                SELECT
+                    * EXCLUDE (GEOMWKB)
+                    , ST_GeomFromWKB(GEOMWKB) AS geom
+                FROM df_stations;
+            """)
+            _refresh_visits_existing(con, token)
+
+            raw_columns = [
+                "SOURCE_FILE VARCHAR",
+                "STATION VARCHAR",
+                "VISIT_DATE TIMESTAMP",
+                "VISIT_TYPE VARCHAR",
+            ]
+            for field in sorted(ALLOWED_FIELDS - REQUIRED_FIELDS):
+                if field in INTEGER_FIELDS:
+                    raw_columns.append(f'"{field}" INTEGER')
+                elif field in FLOAT_FIELDS:
+                    raw_columns.append(f'"{field}" DOUBLE')
+                elif field in DATETIME_FIELDS:
+                    raw_columns.append(f'"{field}" TIMESTAMP')
+                else:
+                    raw_columns.append(f'"{field}" VARCHAR')
+            con.execute(
+                "CREATE OR REPLACE TABLE raw_visits ("
+                + ", ".join(raw_columns)
+                + ");"
+            )
+
+            for target_file in file_list:
+                base_name = os.path.basename(target_file)
+                safe_target_file = target_file.replace("\\", "/")
+                con.execute(f"""
+                    CREATE OR REPLACE TEMP TABLE _stg_visits AS
+                    SELECT * FROM read_xlsx(
+                        '{safe_target_file}',
+                        sheet='Visits',
+                        all_varchar=true
+                    );
+                """)
+
+                stg_columns = {
+                    str(row[1]).upper()
+                    for row in con.execute("PRAGMA table_info('_stg_visits')").fetchall()
+                }
+                for field in REQUIRED_FIELDS:
+                    if field not in stg_columns:
+                        raise ValueError(f"Visits sheet is missing required field '{field}'.")
+
+                base_name_sql = base_name.replace("'", "''")
+                select_items = [
+                    f"'{base_name_sql}' AS SOURCE_FILE",
+                    "TRIM(STATION::VARCHAR) AS STATION",
+                    """
+                    COALESCE(
+                        TRY_CAST(VISIT_DATE AS TIMESTAMP),
+                        CAST('1899-12-30' AS TIMESTAMP)
+                            + INTERVAL (CAST(FLOOR(TRY_CAST(VISIT_DATE AS DOUBLE)) AS INTEGER)) DAY
+                    ) + INTERVAL 12 HOUR AS VISIT_DATE
+                    """,
+                    "UPPER(TRIM(VISIT_TYPE::VARCHAR)) AS VISIT_TYPE",
+                ]
+                for field in sorted(ALLOWED_FIELDS - REQUIRED_FIELDS):
+                    if field not in stg_columns:
+                        select_items.append(f"NULL AS \"{field}\"")
+                    elif field in INTEGER_FIELDS:
+                        select_items.append(
+                            f'TRY_CAST(NULLIF(TRIM("{field}"::VARCHAR), '') AS INTEGER) AS "{field}"'
+                        )
+                    elif field in FLOAT_FIELDS:
+                        select_items.append(
+                            f'TRY_CAST(NULLIF(TRIM("{field}"::VARCHAR), '') AS DOUBLE) AS "{field}"'
+                        )
+                    elif field in DATETIME_FIELDS:
+                        select_items.append(
+                            f'TRY_CAST(NULLIF(TRIM("{field}"::VARCHAR), '') AS TIMESTAMP) AS "{field}"'
+                        )
+                    else:
+                        select_items.append(
+                            f'NULLIF(TRIM("{field}"::VARCHAR), '') AS "{field}"'
+                        )
+
+                con.execute(
+                    "INSERT INTO raw_visits\nSELECT "
+                    + ",\n".join(select_items)
+                    + "\nFROM _stg_visits;"
+                )
+
+            con.execute("""
+                CREATE OR REPLACE TABLE visits AS
+                SELECT
+                    r.*
+                    , ve.GlobalID
+                    , COALESCE(ve.geom, s.geom) AS GEOM
+                    , ST_X(COALESCE(ve.geom, s.geom)) AS x
+                    , ST_Y(COALESCE(ve.geom, s.geom)) AS y
+                FROM raw_visits r
+                LEFT JOIN visits_existing ve
+                    ON r.STATION = ve.STATION
+                    AND r.VISIT_TYPE = ve.VISIT_TYPE
+                    AND DATE(r.VISIT_DATE) = DATE(ve.VISIT_DATE)
+                LEFT JOIN stations s
+                    ON r.STATION = s.STATION;
+            """)
+
+            con.execute("""
+                ALTER TABLE visits
+                    ADD COLUMN IMPORT_STATUS VARCHAR DEFAULT 'OK';
+                ALTER TABLE visits
+                    ADD COLUMN IMPORT_MESSAGE VARCHAR DEFAULT '';
+
+                UPDATE visits
+                SET IMPORT_STATUS = 'ERROR',
+                    IMPORT_MESSAGE = CONCAT_WS(
+                        ' | ',
+                        NULLIF(IMPORT_MESSAGE, ''),
+                        'Unknown station'
+                    )
+                WHERE STATION NOT IN (SELECT STATION FROM stations);
+
+                UPDATE visits
+                SET IMPORT_STATUS = 'ERROR',
+                    IMPORT_MESSAGE = CONCAT_WS(
+                        ' | ',
+                        NULLIF(IMPORT_MESSAGE, ''),
+                        'Invalid VISIT_TYPE'
+                    )
+                WHERE VISIT_TYPE NOT IN ('BIB', 'BIF', 'HAB', 'OTH', 'NSA');
+
+                UPDATE visits
+                SET IMPORT_STATUS = 'ERROR',
+                    IMPORT_MESSAGE = CONCAT_WS(
+                        ' | ',
+                        NULLIF(IMPORT_MESSAGE, ''),
+                        'Invalid or missing VISIT_DATE'
+                    )
+                WHERE VISIT_DATE IS NULL;
+            """)
+
+            con.execute("""
+                UPDATE visits
+                SET IMPORT_STATUS = 'ERROR',
+                    IMPORT_MESSAGE = CONCAT_WS(
+                        ' | ',
+                        NULLIF(IMPORT_MESSAGE, ''),
+                        'Invalid PC_PH (Must be 0-14)'
+                    )
+                WHERE PC_PH IS NOT NULL AND (PC_PH < 0 OR PC_PH > 14);
+
+                UPDATE visits
+                SET IMPORT_STATUS = CASE
+                        WHEN IMPORT_STATUS = 'ERROR' THEN 'ERROR'
+                        ELSE 'WARNING'
+                    END,
+                    IMPORT_MESSAGE = CONCAT_WS(
+                        ' | ',
+                        NULLIF(IMPORT_MESSAGE, ''),
+                        'Invalid PC_TURB (Must be 0-10)'
+                    )
+                WHERE PC_TURB IS NOT NULL AND (PC_TURB < 0 OR PC_TURB > 10);
+
+                UPDATE visits
+                SET IMPORT_STATUS = 'ERROR',
+                    IMPORT_MESSAGE = CONCAT_WS(
+                        ' | ',
+                        NULLIF(IMPORT_MESSAGE, ''),
+                        'Invalid PC_TIME (Must be HHMM)'
+                    )
+                WHERE PC_TIME IS NOT NULL
+                  AND (
+                        LENGTH(PC_TIME) != 4
+                        OR TRY_CAST(SUBSTR(PC_TIME, 1, 2) AS INTEGER) >= 24
+                        OR TRY_CAST(SUBSTR(PC_TIME, 3, 2) AS INTEGER) >= 60
+                  );
+            """)
+
+            for field in RANGE_FIELDS_20:
+                con.execute(f"""
+                    UPDATE visits
+                    SET IMPORT_STATUS = 'ERROR',
+                        IMPORT_MESSAGE = CONCAT_WS(
+                            ' | ',
+                            NULLIF(IMPORT_MESSAGE, ''),
+                            'Invalid {field} (Must be 0-20)'
+                        )
+                    WHERE "{field}" IS NOT NULL
+                      AND ("{field}" < 0 OR "{field}" > 20);
+                """)
+
+            range_fields_10 = (
+                "RHAB_STABILITY_LB",
+                "RHAB_STABILITY_RB",
+                "RHAB_BUFFER_LB",
+                "RHAB_BUFFER_RB",
+            )
+            for field in range_fields_10:
+                con.execute(f"""
+                    UPDATE visits
+                    SET IMPORT_STATUS = 'ERROR',
+                        IMPORT_MESSAGE = CONCAT_WS(
+                            ' | ',
+                            NULLIF(IMPORT_MESSAGE, ''),
+                            'Invalid {field} (Must be 0-10)'
+                        )
+                    WHERE "{field}" IS NOT NULL
+                      AND ("{field}" < 0 OR "{field}" > 10);
+                """)
+
+            for field, allowed_values in CHOICE_FIELDS.items():
+                escaped_values = ", ".join(
+                    "'" + str(value).replace("'", "''") + "'"
+                    for value in sorted(allowed_values)
+                )
+                con.execute(f"""
+                    UPDATE visits
+                    SET IMPORT_STATUS = 'ERROR',
+                        IMPORT_MESSAGE = CONCAT_WS(
+                            ' | ',
+                            NULLIF(IMPORT_MESSAGE, ''),
+                            'Invalid {field}'
+                        )
+                    WHERE "{field}" IS NOT NULL
+                      AND TRIM("{field}"::VARCHAR) NOT IN ({escaped_values});
+                """)
+
+            df_visits_update = con.sql(
+                """
+                SELECT * EXCLUDE (IMPORT_STATUS, IMPORT_MESSAGE)
+                FROM visits
+                WHERE GlobalID IS NOT NULL
+                  AND IMPORT_STATUS != 'ERROR'
+                """
+            ).df()
+            df_visits_insert = con.sql(
+                """
+                SELECT * EXCLUDE (GlobalID, IMPORT_STATUS, IMPORT_MESSAGE)
+                FROM visits
+                WHERE GlobalID IS NULL
+                  AND IMPORT_STATUS != 'ERROR'
+                """
+            ).df()
+
+            validation_errors = con.execute(
+                "SELECT COUNT(*) FROM visits WHERE IMPORT_STATUS = 'ERROR'"
+            ).fetchone()[0]
+            if validation_errors > 0:
+                validate_only = True
+
+            preview_outputs: list[str] = []
+            if validate_only:
+                exclude_cols = {"x", "y"}
+
+                update_query = """
+                    SELECT
+                        SOURCE_FILE
+                        , 'Visits' AS PREVIEW_SOURCE
+                        , IMPORT_STATUS
+                        , IMPORT_MESSAGE
+                        , * EXCLUDE (
+                            SOURCE_FILE,
+                            GlobalID,
+                            IMPORT_STATUS,
+                            IMPORT_MESSAGE
+                        )
+                    FROM visits
+                    WHERE GlobalID IS NOT NULL
+                """
+                insert_query = """
+                    SELECT
+                        SOURCE_FILE
+                        , 'Visits' AS PREVIEW_SOURCE
+                        , IMPORT_STATUS
+                        , IMPORT_MESSAGE
+                        , * EXCLUDE (
+                            SOURCE_FILE,
+                            GlobalID,
+                            IMPORT_STATUS,
+                            IMPORT_MESSAGE
+                        )
+                    FROM visits
+                    WHERE GlobalID IS NULL
+                """
+
+                path_update = duckdb_to_memory(
+                    con,
+                    update_query,
+                    "preview_visits_update",
+                    DEFAULT_WKID,
+                    active_map,
+                    exclude_cols=exclude_cols,
+                )
+                if path_update:
+                    preview_outputs.append(path_update)
+
+                path_insert = duckdb_to_memory(
+                    con,
+                    insert_query,
+                    "preview_visits_insert",
+                    DEFAULT_WKID,
+                    active_map,
+                    exclude_cols=exclude_cols,
+                )
+                if path_insert:
+                    preview_outputs.append(path_insert)
+            else:
+                if len(df_visits_update) > 0:
+                    run_apply_edits(
+                        URL_BIOMON_EDIT_FS,
+                        LAYERS["visits"],
+                        df_to_esri_features(
+                            df_visits_update,
+                            True,
+                            True,
+                            "GlobalID",
+                            DEFAULT_WKID,
+                        ),
+                        token,
+                        True,
+                    )
+                if len(df_visits_insert) > 0:
+                    run_apply_edits(
+                        URL_BIOMON_EDIT_FS,
+                        LAYERS["visits"],
+                        df_to_esri_features(
+                            df_visits_insert,
+                            True,
+                            False,
+                            "GlobalID",
+                            DEFAULT_WKID,
+                        ),
+                        token,
+                        False,
+                    )
+
+                logger.info("Biological Monitoring Visits import completed successfully.")
+
+            if preview_outputs:
+                parameters[2].value = preview_outputs
+
+        except (duckdb.Error, ValueError, arcpy.ExecuteError) as exc:
+            logger.error(f"Execution Error encountered: {exc}")
+            arcpy.AddError(f"Import failed: {exc}")
+        except Exception as exc:  # noqa: BLE001
+            logger.error(
+                f"Unexpected Execution Error encountered: {exc}\n"
+                f"{traceback.format_exc()}"
+            )
+            arcpy.AddError(f"Import failed: {exc}")
+
+    def postExecute(self, parameters):
+        return
