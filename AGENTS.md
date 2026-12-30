@@ -21,6 +21,7 @@ This repository contains modular Python toolboxes for ArcGIS Pro, built via an A
 - **Dev server**: N/A — this repository contains ArcGIS Pro toolboxes, not a web server
 - **Lint**: `ruff check .`
 - **Format**: `ruff format .`
+- **Pre-commit**: `uv run pre-commit install`
 - **Typecheck**: `ruff check . --select=TRY401,FURB150,UP006` (ruff's built-in checks; no mypy/pyright config)
 - **Unit Tests**: `uv run pytest tests/ -v`
 - **ArcGIS integration tests**: run only from a configured ArcGIS Pro environment with `ARCGIS_INTEGRATION=1`
