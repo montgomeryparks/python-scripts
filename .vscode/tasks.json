@@ -2,18 +2,34 @@
   "version": "2.0.0",
   "tasks": [
     {
+      "label": "0. Setup: Core .venv",
+      "type": "shell",
+      "command": "uv",
+      "args": ["sync", "--group", "dev"],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "0. Test: Core Unit Tests",
+      "type": "shell",
+      "command": "uv",
+      "args": ["run", "pytest", "tests/"],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": [],
+      "group": {
+        "kind": "test",
+        "isDefault": true
+      }
+    },
+    {
       "label": "1. Setup: Clone ArcGIS Pro Env",
       "type": "shell",
-      "command": "\"C:\\Program Files\\ArcGIS\\Pro\\bin\\Python\\Scripts\\conda.exe\"",
-      "args": [
-        "create",
-        "--clone",
-        "arcgispro-py3",
-        "--name",
-        "da_env",
-        "--pinned",
-        "-y"
-      ],
+      "command": "powershell",
+      "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}\\scripts\\bootstrap_arcgis.ps1", "-EnvironmentName", "python-scripts"],
       "options": {
         "shell": {
           "executable": "cmd.exe",
@@ -29,8 +45,8 @@
     {
       "label": "2. Sync: Install Requirements",
       "type": "shell",
-      "command": "\"${command:python.interpreterPath}\"",
-      "args": ["-m", "pip", "install", "-r", "requirements.txt"],
+      "command": "powershell",
+      "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}\\scripts\\bootstrap_arcgis.ps1", "-EnvironmentName", "python-scripts"],
       "options": {
         "shell": {
           "executable": "cmd.exe",

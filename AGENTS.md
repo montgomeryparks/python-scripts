@@ -16,12 +16,14 @@ This repository contains modular Python toolboxes for ArcGIS Pro, built via an A
 
 ## Key Commands
 
-- **Install**: `python -m pip install -r requirements.txt`
+- **Core install**: `uv sync --group dev`
+- **ArcGIS integration**: `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/bootstrap_arcgis.ps1 -EnvironmentName python-scripts`
 - **Dev server**: N/A — this repository contains ArcGIS Pro toolboxes, not a web server
 - **Lint**: `ruff check .`
 - **Format**: `ruff format .`
 - **Typecheck**: `ruff check . --select=TRY401,FURB150,UP006` (ruff's built-in checks; no mypy/pyright config)
-- **Unit Tests**: `python -m pytest tests/ -v`
+- **Unit Tests**: `uv run pytest tests/ -v`
+- **ArcGIS integration tests**: run only from a configured ArcGIS Pro environment with `ARCGIS_INTEGRATION=1`
 - **Single Test**: `python -m pytest tests/ -v -k "<pattern>"`
 - **Build Toolboxes**: `python build_toolboxes.py`
 - **Clone ArcGIS Pro Env** (VS Code task): Run task **"1. Setup: Clone ArcGIS Pro Env"** from the Command Palette (`Ctrl+Shift+P`)

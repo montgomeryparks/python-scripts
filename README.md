@@ -67,35 +67,37 @@ The `helpers/` directory contains standalone, version-controlled Python scripts 
 
 ## 💻 Local Development & VS Code Tasks
 
-Because `arcpy` requires the proprietary Esri Conda environment, this repository uses pre-configured VS Code tasks to automate environment cloning and dependency management without requiring manual terminal commands.
+Because `arcpy` requires ArcGIS Pro, the default development workflow does not import or depend on it. Use a normal uv environment for source development and tests, and use a separate cloned ArcGIS Conda environment only for ArcGIS integration.
 
-### 1. Initial Setup (First Time Only)
+### Core Development Environment
 
-To clone the default ArcGIS Pro environment for safe development and testing:
+```powershell
+uv sync --group dev
+uv run pytest tests/
+uv run ruff check .
+uv run python build_toolboxes.py
+```
 
-* Open the VS Code Command Palette (`Ctrl+Shift+P` on Windows).
-* Select **Tasks: Run Task**.
-* Choose **`1. Setup: Clone ArcGIS Pro Env`**.
-* *Note: This creates an environment named `da_env`. Ensure the VS Code Python Interpreter is set to this environment.*
+This environment uses `.python-version`, `pyproject.toml`, and `uv.lock`. Unit tests replace `arcpy` and `arcgis.gis` with test adapters unless `ARCGIS_INTEGRATION=1` is set explicitly.
 
-### 2. Sync Dependencies
+### ArcGIS Pro Integration Environment
 
-To install formatting and testing tools (`pytest`, `ruff`) into the Conda environment:
+To create or verify the integration clone without modifying the default `arcgispro-py3` environment:
 
-* Run task: **`2. Sync: Install Requirements`**.
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/bootstrap_arcgis.ps1 -EnvironmentName python-scripts
+```
 
-### 3. Build the Toolboxes
+The bootstrap script clones `arcgispro-py3` only when `python-scripts` does not already exist and installs pytest/Ruff development tools into the clone. Recreate the clone intentionally after an ArcGIS Pro update.
 
-To compile `.py` files into `.pyt` files locally for testing in ArcGIS Pro:
+### VS Code Tasks
 
-* Press **`Ctrl+Shift+B`** (or Run Task -> **`3. Build: Compile PYT`**).
-* Compiled `.pyt` artifacts will be located in the newly created `dist/` folder.
+* **`0. Setup: Core .venv`** creates the uv development environment.
+* **`0. Test: Core Unit Tests`** runs unit tests without real ArcPy.
+* **`1. Setup: Clone ArcGIS Pro Env`** creates or verifies the dedicated ArcGIS integration clone.
+* **`3. Build: Compile PYT`** assembles standalone `.pyt` files.
 
-### 4. Run Tests
-
-To execute the PyTest integration suite:
-
-* Run task: **`4. Test: Run PyTest`**.
+Compiled `.pyt` artifacts are written to `dist/` and should not be edited manually.
 
 ---
 
