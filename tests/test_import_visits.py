@@ -65,6 +65,28 @@ def test_required_visit_fields():
     assert "SAMPLEABLE" in optional_fields
 
 
+def test_preview_projection_has_no_preview_source_and_limits_fields():
+    imported_fields = ["SAMPLEABLE", "SAMPLE_STATUS", "DATA_NOTES"]
+    projection = import_visits_mod._build_visit_projection(imported_fields)
+
+    assert "PREVIEW_SOURCE" not in projection
+    assert projection.index('"SOURCE_FILE"') < projection.index('"IMPORT_STATUS"')
+    assert projection.index('"IMPORT_STATUS"') < projection.index('"IMPORT_MESSAGE"')
+    assert '"SAMPLEABLE"' in projection
+    assert '"PC_PH"' not in projection
+
+
+def test_upload_projection_preserves_form_order():
+    imported_fields = ["DATA_NOTES", "SAMPLE_STATUS", "SAMPLEABLE"]
+    projection = import_visits_mod._build_upload_projection(
+        imported_fields,
+        include_global_id=False,
+    )
+
+    assert projection.index('"SAMPLE_STATUS"') < projection.index('"SAMPLEABLE"')
+    assert projection.index('"SAMPLEABLE"') < projection.index('"DATA_NOTES"')
+
+
 def test_multi_value_parameter_falls_back_to_values():
     class MultiValueParameter:
         valueAsText = None

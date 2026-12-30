@@ -128,6 +128,9 @@ def df_to_esri_features(
 ) -> list[dict[str, Any]]:
     """Converts a DataFrame into Esri JSON feature dictionaries for applyEdits."""
     drop_cols = {"GEOM", "geom", "GEOMWKB", "row_num", "x", "y"}
+    drop_cols.update(
+        col for col in df.columns if col.startswith("_IMPORT_FIELD_")
+    )
     features = []
 
     for _, row in df.iterrows():

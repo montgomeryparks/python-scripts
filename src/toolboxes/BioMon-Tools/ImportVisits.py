@@ -145,6 +145,129 @@ ALLOWED_FIELDS = {
     "DATA_NOTES",
 }
 
+# Non-repeat, workbook-visible fields in Survey123 form order.
+SURVEY_FORM_FIELD_ORDER = (
+    "STATION",
+    "VISIT_DATE",
+    "VISIT_TYPE",
+    "SAMPLE_STATUS",
+    "SAMPLEABLE",
+    "CREW",
+    "CREW_COUNT",
+    "FISH_LEADER1",
+    "FISH_LEADER2",
+    "BEN_SAMPLER",
+    "BEN_SUBSAMPLER",
+    "BEN_TAXONOMIST1",
+    "BEN_TAXONOMIST2",
+    "FISH_TAXONOMIST1",
+    "FISH_TAXONOMIST2",
+    "HAB_ASSESSOR",
+    "HAB_ASSESSOR2",
+    "PC_TIME",
+    "PC_DO_SAT",
+    "PC_AIRTEMP_F",
+    "PC_AIRTEMP_C",
+    "PC_DO_CONC",
+    "PC_WATERTEMP_C",
+    "PC_COND",
+    "PC_PH",
+    "PC_CONDRAW",
+    "PC_TURB",
+    "PC_NOTES",
+    "PC_AIRTEMP_QUAL",
+    "PC_WATERTEMP_QUAL",
+    "PC_PH_QUAL",
+    "PC_DO_CONC_QUAL",
+    "PC_DO_SAT_QUAL",
+    "PC_COND_QUAL",
+    "PC_TURB_QUAL",
+    "SHOCK_TIME",
+    "SHOCK_COUNT",
+    "BIOMASS_1",
+    "BIOMASS_2",
+    "BIOMASS_3",
+    "BIOMASS_TOTAL_KG",
+    "RHAB_INSTREAMCOVER",
+    "RHAB_EPISUBSTRATE",
+    "RHAB_EMBEDDEDNESS",
+    "RHAB_CHANNELALT",
+    "RHAB_SEDDEPOSIT",
+    "RHAB_RIFFLEFREQ",
+    "RHAB_CHANNELFLOWSTATUS",
+    "RHAB_VEG_LB",
+    "RHAB_VEG_RB",
+    "RHAB_STABILITY_LB",
+    "RHAB_STABILITY_RB",
+    "RHAB_BUFFER_LB",
+    "RHAB_BUFFER_RB",
+    "RHAB_NOTES",
+    "BE_SEVERITY_LB",
+    "BE_SEVERITY_RB",
+    "BE_EXTENT_LB",
+    "BE_EXTENT_RB",
+    "BE_AVGHEIGHT_LB",
+    "BE_AVGHEIGHT_RB",
+    "BFS_SEVERITY",
+    "BFS_COBBLE",
+    "BFS_GRAVEL",
+    "BFS_SAND",
+    "BFS_SILTCLAY",
+    "WD_INSTREAM_WD",
+    "WD_DEWATERED_WD",
+    "WD_INSTREAM_RW",
+    "WD_DEWATERED_RW",
+    "DTM_WETTEDWIDTH_0M",
+    "DTM_THALWEGDEPTH_0M",
+    "DTM_WETTEDWIDTH_25M",
+    "DTM_THALWEGDEPTH_25M",
+    "DTM_WETTEDWIDTH_50M",
+    "DTM_THALWEGDEPTH_50M",
+    "DTM_WETTEDWIDTH_75M",
+    "DTM_THALWEGDEPTH_75M",
+    "DTM_DEPTH_MAX",
+    "DTM_WETTEDWIDTH_MAX",
+    "SC_RIFFLE",
+    "SC_BEDROCK",
+    "SC_BEAVERPOND",
+    "SC_RUNGLIDE",
+    "SC_BOULDER_LG",
+    "SC_CRAYFISHBURROW",
+    "SC_SHALLOWPOOL",
+    "SC_BOULDER_SM",
+    "SC_ORANGEFLOC",
+    "SC_DEEPPOOL",
+    "SC_COBBLE",
+    "SC_FILALGAE",
+    "SC_UNDERCUTBANK",
+    "SC_GRAVEL",
+    "SC_OVERHEADCOVER",
+    "SC_SAND",
+    "SC_BRAIDED",
+    "SC_SILTCLAY",
+    "SUHA_INSTREAMCOVER_MBSS",
+    "SUHA_RIFFLERUN_QUALITY",
+    "SUHA_EPIFAUNAL_MBSS",
+    "SUHA_RIFFLERUN_EXTENT",
+    "SUHA_VELDEPDIVERSITY",
+    "SUHA_EMBEDDEDNESS",
+    "SUHA_POOLGLIDEEDDY_QUALITY",
+    "SUHA_SHADING",
+    "SUHA_POOLGLIDEEDDY_EXTENT",
+    "SUHA_NOTES",
+    "EP_PLANTS",
+    "AV_SUBMERGED",
+    "AV_EMERGENT",
+    "AV_FLOATING",
+    "AV_NNI",
+    "AV_NOTES",
+    "DATA_ENTERER",
+    "DATA_ENTER_DATE",
+    "DATA_REVIEWER",
+    "DATA_REVIEW_DATE",
+    "DATA_NOTES",
+)
+
 VISIT_TYPES = {"BIB", "BIF", "HAB", "OTH", "NSA"}
 SAMPLEABLE_VALUES = {"S", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10"}
 SAMPLEABLE_LABEL_TO_CODE = {
@@ -501,6 +624,105 @@ def _quote_sql_identifier(field: str) -> str:
     return '"' + field.replace('"', '""') + '"'
 
 
+def _import_field_flag(field: str) -> str:
+    """Return the internal per-row flag name for an imported workbook field."""
+    return "_IMPORT_FIELD_" + field
+
+
+def _get_imported_fields(
+    con: duckdb.DuckDBPyConnection,
+    table: str,
+    where_clause: str,
+) -> list[str]:
+    """Return imported Survey123 fields present in matching rows."""
+    imported: list[str] = []
+    for field in SURVEY_FORM_FIELD_ORDER:
+        flag = _import_field_flag(field)
+        if flag not in {
+            str(row[1])
+            for row in con.execute(
+                f"PRAGMA table_info('{table}')"
+            ).fetchall()
+        }:
+            continue
+        count = con.execute(
+            f"SELECT COUNT(*) FROM {table} "
+            f"WHERE ({where_clause}) AND \"{flag}\""
+        ).fetchone()
+        if count and count[0] > 0:
+            imported.append(field)
+    return imported
+
+
+def _build_visit_projection(
+    imported_fields: list[str],
+    include_status: bool = False,
+    include_global_id: bool = False,
+) -> str:
+    """Build a Survey123-ordered Visit projection."""
+    columns = [
+        '"SOURCE_FILE"',
+        '"IMPORT_STATUS"',
+        '"IMPORT_MESSAGE"',
+        '"STATION"',
+        '"VISIT_DATE"',
+        '"VISIT_TYPE"',
+    ]
+    if include_status:
+        columns = [
+            '"SOURCE_FILE"',
+            '"IMPORT_STATUS"',
+            '"IMPORT_MESSAGE"',
+            '"STATION"',
+            '"VISIT_DATE"',
+            '"VISIT_TYPE"',
+        ]
+    if include_global_id:
+        columns.insert(3, '"GlobalID"')
+    columns.extend(
+        _quote_sql_identifier(field)
+        for field in imported_fields
+        if field not in {"STATION", "VISIT_DATE", "VISIT_TYPE"}
+    )
+    return ", ".join(columns)
+
+
+def _build_upload_projection(
+    imported_fields: list[str],
+    include_global_id: bool,
+) -> str:
+    """Build a non-duplicated, form-ordered Visit applyEdits projection."""
+    columns: list[str] = []
+    if include_global_id:
+        columns.append('"GlobalID"')
+    columns.extend(['"STATION"', '"VISIT_DATE"', '"VISIT_TYPE"'])
+    for field in SURVEY_FORM_FIELD_ORDER:
+        if field in imported_fields:
+            columns.append(_quote_sql_identifier(field))
+            flag = _import_field_flag(field)
+            columns.append(_quote_sql_identifier(flag))
+    columns.append('"GEOM"')
+    columns.append('"x"')
+    columns.append('"y"')
+    return ", ".join(columns)
+
+
+def _strip_unimported_visit_attributes(
+    features: list[dict],
+    df: pd.DataFrame,
+) -> list[dict]:
+    """Remove omitted optional fields from each applyEdits feature."""
+    for feature, (_, row) in zip(features, df.iterrows()):
+        attributes = feature.get("attributes", {})
+        for field in SURVEY_FORM_FIELD_ORDER:
+            flag = _import_field_flag(field)
+            if flag in df.columns:
+                imported = bool(row.get(flag, False))
+                if not imported:
+                    attributes.pop(field, None)
+    return features
+
+
 class ImportVisits:
     def __init__(self):
         self.label = "Import Visits"
@@ -654,6 +876,9 @@ class ImportVisits:
                     raw_columns.append(f'"{field}" TIMESTAMP')
                 else:
                     raw_columns.append(f'"{field}" VARCHAR')
+                raw_columns.append(
+                    f'"{_import_field_flag(field)}" BOOLEAN'
+                )
             _execute_duckdb(
                 con,
                 "creating the raw Visits table",
@@ -721,6 +946,9 @@ class ImportVisits:
                 for field in sorted(ALLOWED_FIELDS - set(REQUIRED_FIELDS)):
                     if field not in stg_columns:
                         select_items.append(f"NULL AS \"{field}\"")
+                        select_items.append(
+                            f"FALSE AS \"{_import_field_flag(field)}\""
+                        )
                     elif field == "SAMPLEABLE":
                         sampleable_cases = "\n".join(
                             f"WHEN LOWER(TRIM(\"SAMPLEABLE\"::VARCHAR)) = '{label.replace(chr(39), chr(39) * 2)}' "
@@ -732,12 +960,18 @@ class ImportVisits:
                             + sampleable_cases
                             + " ELSE NULLIF(TRIM(\"SAMPLEABLE\"::VARCHAR), '') END AS \"SAMPLEABLE\""
                         )
+                        select_items.append(
+                            f"TRUE AS \"{_import_field_flag(field)}\""
+                        )
                     elif field in INTEGER_FIELDS:
                         select_items.append(
                             "TRY_CAST(NULLIF(TRIM("
                             + _quote_sql_identifier(field)
                             + "::VARCHAR), '') AS INTEGER) AS "
                             + _quote_sql_identifier(field)
+                        )
+                        select_items.append(
+                            f"TRUE AS \"{_import_field_flag(field)}\""
                         )
                     elif field in FLOAT_FIELDS:
                         select_items.append(
@@ -746,6 +980,9 @@ class ImportVisits:
                             + "::VARCHAR), '') AS DOUBLE) AS "
                             + _quote_sql_identifier(field)
                         )
+                        select_items.append(
+                            f"TRUE AS \"{_import_field_flag(field)}\""
+                        )
                     elif field in DATETIME_FIELDS:
                         select_items.append(
                             "TRY_CAST(NULLIF(TRIM("
@@ -753,12 +990,18 @@ class ImportVisits:
                             + "::VARCHAR), '') AS TIMESTAMP) AS "
                             + _quote_sql_identifier(field)
                         )
+                        select_items.append(
+                            f"TRUE AS \"{_import_field_flag(field)}\""
+                        )
                     else:
                         select_items.append(
                             "NULLIF(TRIM("
                             + _quote_sql_identifier(field)
                             + "::VARCHAR), '') AS "
                             + _quote_sql_identifier(field)
+                        )
+                        select_items.append(
+                            f"TRUE AS \"{_import_field_flag(field)}\""
                         )
 
                 _execute_duckdb(
@@ -919,7 +1162,7 @@ class ImportVisits:
                             IMPORT_MESSAGE = CONCAT_WS(
                                 ' | ',
                                 NULLIF(IMPORT_MESSAGE, ''),
-                                'Invalid {field}'
+                                'Invalid {field}: ' || COALESCE(NULLIF(TRIM("{field}"::VARCHAR), ''), '<blank>')
                             )
                         WHERE "{field}" IS NOT NULL
                           AND TRIM("{field}"::VARCHAR) NOT IN ({escaped_values});
@@ -932,7 +1175,11 @@ class ImportVisits:
                     IMPORT_MESSAGE = CONCAT_WS(
                         ' | ',
                         NULLIF(IMPORT_MESSAGE, ''),
-                        'SAMPLE_STATUS is invalid for VISIT_TYPE'
+                        'SAMPLE_STATUS is invalid for VISIT_TYPE: '
+                        || COALESCE(NULLIF(TRIM(SAMPLE_STATUS), ''), '<blank>')
+                        || ' (VISIT_TYPE: '
+                        || COALESCE(NULLIF(TRIM(VISIT_TYPE), ''), '<blank>')
+                        || ')'
                     )
                 WHERE SAMPLE_STATUS IS NOT NULL
                   AND NOT (
@@ -1072,21 +1319,30 @@ class ImportVisits:
                   );
             """)
 
+            update_imported_fields = _get_imported_fields(
+                con,
+                "visits",
+                "GlobalID IS NOT NULL AND IMPORT_STATUS != 'ERROR'",
+            )
+            insert_imported_fields = _get_imported_fields(
+                con,
+                "visits",
+                "GlobalID IS NULL AND IMPORT_STATUS != 'ERROR'",
+            )
+
             df_visits_update = con.sql(
-                """
-                SELECT * EXCLUDE (IMPORT_STATUS, IMPORT_MESSAGE)
-                FROM visits
-                WHERE GlobalID IS NOT NULL
-                  AND IMPORT_STATUS != 'ERROR'
-                """
+                "SELECT "
+                + _build_upload_projection(update_imported_fields, True)
+                + " FROM visits "
+                + "WHERE GlobalID IS NOT NULL "
+                + "AND IMPORT_STATUS != 'ERROR'"
             ).df()
             df_visits_insert = con.sql(
-                """
-                SELECT * EXCLUDE (GlobalID, IMPORT_STATUS, IMPORT_MESSAGE)
-                FROM visits
-                WHERE GlobalID IS NULL
-                  AND IMPORT_STATUS != 'ERROR'
-                """
+                "SELECT "
+                + _build_upload_projection(insert_imported_fields, False)
+                + " FROM visits "
+                + "WHERE GlobalID IS NULL "
+                + "AND IMPORT_STATUS != 'ERROR'"
             ).df()
 
             validation_errors = con.execute(
@@ -1103,36 +1359,29 @@ class ImportVisits:
             if validate_only:
                 exclude_cols = {"x", "y"}
 
-                update_query = """
-                    SELECT
-                        SOURCE_FILE
-                        , 'Visits' AS PREVIEW_SOURCE
-                        , IMPORT_STATUS
-                        , IMPORT_MESSAGE
-                        , * EXCLUDE (
-                            SOURCE_FILE,
-                            GlobalID,
-                            IMPORT_STATUS,
-                            IMPORT_MESSAGE
-                        )
-                    FROM visits
-                    WHERE GlobalID IS NOT NULL
-                """
-                insert_query = """
-                    SELECT
-                        SOURCE_FILE
-                        , 'Visits' AS PREVIEW_SOURCE
-                        , IMPORT_STATUS
-                        , IMPORT_MESSAGE
-                        , * EXCLUDE (
-                            SOURCE_FILE,
-                            GlobalID,
-                            IMPORT_STATUS,
-                            IMPORT_MESSAGE
-                        )
-                    FROM visits
-                    WHERE GlobalID IS NULL
-                """
+                update_imported_fields = _get_imported_fields(
+                    con,
+                    "visits",
+                    "GlobalID IS NOT NULL",
+                )
+                insert_imported_fields = _get_imported_fields(
+                    con,
+                    "visits",
+                    "GlobalID IS NULL",
+                )
+
+                update_query = (
+                    "SELECT "
+                    + _build_visit_projection(update_imported_fields)
+                    + ", GEOM, x, y FROM visits "
+                    + "WHERE GlobalID IS NOT NULL"
+                )
+                insert_query = (
+                    "SELECT "
+                    + _build_visit_projection(insert_imported_fields)
+                    + ", GEOM, x, y FROM visits "
+                    + "WHERE GlobalID IS NULL"
+                )
 
                 path_update = duckdb_to_memory(
                     con,
@@ -1157,30 +1406,40 @@ class ImportVisits:
                     preview_outputs.append(path_insert)
             else:
                 if len(df_visits_update) > 0:
+                    update_features = df_to_esri_features(
+                        df_visits_update,
+                        True,
+                        True,
+                        "GlobalID",
+                        DEFAULT_WKID,
+                    )
+                    update_features = _strip_unimported_visit_attributes(
+                        update_features,
+                        df_visits_update,
+                    )
                     run_apply_edits(
                         URL_BIOMON_EDIT_FS,
                         LAYERS["visits"],
-                        df_to_esri_features(
-                            df_visits_update,
-                            True,
-                            True,
-                            "GlobalID",
-                            DEFAULT_WKID,
-                        ),
+                        update_features,
                         token,
                         True,
                     )
                 if len(df_visits_insert) > 0:
+                    insert_features = df_to_esri_features(
+                        df_visits_insert,
+                        True,
+                        False,
+                        "GlobalID",
+                        DEFAULT_WKID,
+                    )
+                    insert_features = _strip_unimported_visit_attributes(
+                        insert_features,
+                        df_visits_insert,
+                    )
                     run_apply_edits(
                         URL_BIOMON_EDIT_FS,
                         LAYERS["visits"],
-                        df_to_esri_features(
-                            df_visits_insert,
-                            True,
-                            False,
-                            "GlobalID",
-                            DEFAULT_WKID,
-                        ),
+                        insert_features,
                         token,
                         False,
                     )
