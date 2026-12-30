@@ -1,4 +1,5 @@
 import ast
+import heapq
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -84,10 +85,11 @@ def _resolve_utilities(
 ) -> tuple[list[str], set[str]]:
     resolved_utils: set[str] = set()
     utils_code_blocks: list[str] = []
-    utils_queue = set(initial_utils)
+    utils_queue = sorted(initial_utils)
+    heapq.heapify(utils_queue)
 
     while utils_queue:
-        util_name = utils_queue.pop()
+        util_name = heapq.heappop(utils_queue)
         if util_name in resolved_utils:
             continue
 
@@ -109,7 +111,8 @@ def _resolve_utilities(
                 package_code = package_file.read_text(encoding="utf-8")
                 cleaned, imports, dependencies = process_code_and_imports(package_code)
                 toolbox_imports.update(imports)
-                utils_queue.update(dependencies - resolved_utils)
+                for dependency in sorted(dependencies - resolved_utils):
+                    heapq.heappush(utils_queue, dependency)
                 utils_code_blocks.append(
                     f"# --- src/utils/{util_name}/{package_file.name} ---\n{cleaned}"
                 )
@@ -117,7 +120,8 @@ def _resolve_utilities(
             util_code = util_file.read_text(encoding="utf-8")
             cleaned, imports, dependencies = process_code_and_imports(util_code)
             toolbox_imports.update(imports)
-            utils_queue.update(dependencies - resolved_utils)
+            for dependency in sorted(dependencies - resolved_utils):
+                heapq.heappush(utils_queue, dependency)
             utils_code_blocks.append(f"# --- src/utils/{util_name}.py ---\n{cleaned}")
         else:
             raise BuildError(

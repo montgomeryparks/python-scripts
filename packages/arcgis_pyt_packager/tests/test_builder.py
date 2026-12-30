@@ -66,3 +66,31 @@ class ExampleTool(object):
 
     with pytest.raises(BuildError, match="missing_helper"):
         build_toolboxes(config)
+
+
+def test_package_utilities_are_emitted_in_deterministic_order(tmp_path):
+    repository, config = create_repository(tmp_path)
+    toolbox_dir = repository / "src" / "toolboxes" / "Example-Tools"
+    utils_dir = repository / "src" / "utils"
+
+    (toolbox_dir / "ExampleTool.py").write_text(
+        "from src.utils import zeta, alpha\n\n"
+        "class ExampleTool(object):\n"
+        "    pass\n",
+        encoding="utf-8",
+    )
+    (utils_dir / "zeta.py").write_text(
+        "ZETA = 'zeta'\n",
+        encoding="utf-8",
+    )
+    (utils_dir / "alpha.py").write_text(
+        "ALPHA = 'alpha'\n",
+        encoding="utf-8",
+    )
+
+    output = build_toolboxes(config)[0]
+    assembled = output.read_text(encoding="utf-8")
+
+    assert assembled.index("src/utils/alpha.py") < assembled.index(
+        "src/utils/zeta.py"
+    )
