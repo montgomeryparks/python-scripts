@@ -152,6 +152,7 @@ SAMPLEABLE_LABEL_TO_CODE = {
     "dry streambed": "1",
     "too deep": "2",
     "marsh, no defined channel": "3",
+    "excessive vegetation": "4",
     "excessive vegetatio": "4",
     "impoundment": "5",
     "tidally influenced": "6",
@@ -166,6 +167,52 @@ SAMPLE_STATUS_BY_VISIT_TYPE = {
     "BIF": {"Planned", "Collected", "Entered", "Reviewed", "Approved"},
     "HAB": {"Planned", "Collected", "Entered", "Reviewed", "Approved"},
 }
+
+
+def normalize_sampleable_value(value) -> str | None:
+    """Map a Survey123 sampleable label to its stored choice code.
+
+    Args:
+        value: Imported label or existing choice code.
+
+    Returns:
+        Choice code, or None when the value is blank.
+
+    Raises:
+        ValueError: If a nonblank value is neither a recognized label nor code.
+    """
+    if value is None or pd.isna(value):
+        return None
+    text = str(value).strip()
+    if not text:
+        return None
+    if text in SAMPLEABLE_VALUES:
+        return text
+    normalized = text.casefold()
+    if normalized not in SAMPLEABLE_LABEL_TO_CODE:
+        raise ValueError(f"Invalid SAMPLEABLE value: {text}")
+    return SAMPLEABLE_LABEL_TO_CODE[normalized]
+
+
+def is_valid_sample_status(visit_type: str, sample_status) -> bool:
+    """Check a SAMPLE_STATUS value for a visit type.
+
+    Args:
+        visit_type: Survey visit type code.
+        sample_status: Imported status label.
+
+    Returns:
+        True when the status belongs to the visit type's CSV choice list.
+    """
+    if sample_status is None or pd.isna(sample_status):
+        return True
+    allowed = SAMPLE_STATUS_BY_VISIT_TYPE.get(str(visit_type).strip().upper())
+    if allowed is None:
+        return True
+    return str(sample_status).strip().casefold() in {
+        value.casefold() for value in allowed
+    }
+
 
 PRESENCE_VALUES = {"A", "P", "E"}
 SEVERITY_VALUES = {"0", "1", "2", "3"}
@@ -342,7 +389,14 @@ def validate_visits_excel_schema(xlsx_path: str) -> tuple[list[str], list[str]]:
             workbook.close()
 
     if "Visits" not in sheet_names:
-        return [f"[{file_name}] Missing required sheet 'Visits'."], []
+        found_sheets = ", ".join(sheet_names) if sheet_names else "none"
+        return [
+            (
+                f"[{file_name}] Missing required sheet 'Visits'. "
+                f"Found sheet(s): {found_sheets}. "
+                "Rename the data sheet to 'Visits' before import."
+            )
+        ], []
 
     try:
         df_header = pd.read_excel(xlsx_path, sheet_name="Visits", nrows=0)

@@ -1,10 +1,43 @@
 import importlib.util
+import os
 from pathlib import Path
+
+import pandas as pd
+import pytest
 
 toolbox_py = Path("src/toolboxes/BioMon-Tools/ImportVisits.py")
 spec = importlib.util.spec_from_file_location("ImportVisits", toolbox_py)
 import_visits_mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(import_visits_mod)
+
+
+def _load_dotenv(path: Path) -> None:
+    if not path.exists():
+        return
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        value = value.strip().strip("\"'")
+        if key and key not in os.environ:
+            os.environ[key] = value
+
+
+_load_dotenv(Path(__file__).resolve().parents[1] / ".env")
+
+VISITS_SAMPLE_DIR_VALUE = os.environ.get("MCDEP_VISITS_SAMPLE_DIR")
+VISITS_SAMPLE_DIR = (
+    Path(VISITS_SAMPLE_DIR_VALUE).expanduser()
+    if VISITS_SAMPLE_DIR_VALUE
+    else None
+)
+REPRESENTATIVE_WORKBOOK = (
+    VISITS_SAMPLE_DIR / "20261218 Final DEP 2026.xlsx"
+    if VISITS_SAMPLE_DIR
+    else None
+)
 
 
 def test_import_visits_tool_structure():
@@ -108,3 +141,51 @@ def test_sample_status_values_follow_visit_type():
     assert "Subsampled" in status_map["BIB"]
     assert "Subsampled" not in status_map["BIF"]
     assert "Planned" in status_map["HAB"]
+
+
+@pytest.mark.skipif(
+    REPRESENTATIVE_WORKBOOK is None or not REPRESENTATIVE_WORKBOOK.exists(),
+    reason="Representative Visits workbook is unavailable",
+)
+def test_representative_dep_2026_workbook(tmp_path):
+    assert REPRESENTATIVE_WORKBOOK is not None
+
+    original_errors, _original_warnings = (
+        import_visits_mod.validate_visits_excel_schema(
+            str(REPRESENTATIVE_WORKBOOK)
+        )
+    )
+    assert not original_errors
+
+    workbook = pd.read_excel(REPRESENTATIVE_WORKBOOK, sheet_name="Visits")
+    assert workbook.shape == (120, 6)
+    assert workbook["VISIT_TYPE"].unique().tolist() == ["BIB"]
+
+    with pd.ExcelWriter(tmp_path / "representative_visits.xlsx", engine="openpyxl") as writer:
+        workbook.to_excel(writer, sheet_name="Visits", index=False)
+
+    validation_xlsx = tmp_path / "representative_visits.xlsx"
+    errors, _warnings = import_visits_mod.validate_visits_excel_schema(
+        str(validation_xlsx)
+    )
+    assert not errors
+
+    sampleable_codes = []
+    for value in workbook["SAMPLEABLE"].dropna():
+        sampleable_codes.append(
+            import_visits_mod.normalize_sampleable_value(value)
+        )
+    assert set(sampleable_codes).issubset(
+        import_visits_mod.SAMPLEABLE_VALUES
+    )
+
+    invalid_statuses = [
+        (row["SAMPLE_STATUS"], row["VISIT_TYPE"])
+        for _, row in workbook.iterrows()
+        if not import_visits_mod.is_valid_sample_status(
+            row["VISIT_TYPE"],
+            row["SAMPLE_STATUS"],
+        )
+    ]
+    assert invalid_statuses
+    assert {status for status, _visit_type in invalid_statuses} == {"Sampled"}
