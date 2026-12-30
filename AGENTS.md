@@ -4,11 +4,22 @@
 
 This repository contains modular Python toolboxes for ArcGIS Pro, built via an AST-based bundler. Source `.py` scripts in `src/toolboxes/` are compiled into standalone `.pyt` files in `dist/` by `build_toolboxes.py`. Shared utilities live in `src/utils/` and are injected only when imported by tool scripts.
 
+## Codebase
+
+- The repository uses uv and a local `.venv` for ArcGIS-free development.
+- `src/toolboxes/<Toolbox-Name>/` contains one or more ArcPy toolbox classes that compile into `<Toolbox-Name>.pyt`.
+- `src/utils/` contains reusable pure Python and GIS-adjacent utilities. Keep ArcPy adapters thin and keep transformation logic testable without ArcGIS when possible.
+- `packages/arcgis_pyt_packager/` is a local workspace package; it must remain independent of `arcpy` and `src/`.
+- `tests/toolboxes/<Toolbox-Name>/` mirrors the toolbox source layout.
+- `tests/utils/` contains utility behavior tests.
+- `dist/` is generated and gitignored; never edit or commit `.pyt` artifacts.
+- The GitHub workflow validates formatting, lint, tests, coverage, AST assembly, and generated syntax on pull requests. Release writes are restricted to tagged main-branch releases.
+
 ## Core Stack
 
 - **Language**: Python 3.x
 - **Runtime**: ArcGIS Pro (arcpy)
-- **Package Manager**: pip (via `requirements.txt`)
+- **Package Manager**: uv workspace with a local `.venv`
 - **Linter/Formatter**: ruff (importStrategy: fromEnvironment)
 - **Testing**: pytest
 - **Build**: `python build_toolboxes.py` — AST bundler that groups `.py` files by folder, resolves `src.utils` dependencies, and outputs `.pyt` into `dist/`
@@ -22,12 +33,12 @@ This repository contains modular Python toolboxes for ArcGIS Pro, built via an A
 - **Lint**: `ruff check .`
 - **Format**: `ruff format .`
 - **Pre-commit**: `uv run pre-commit install`
-- **Typecheck**: `ruff check . --select=TRY401,FURB150,UP006` (ruff's built-in checks; no mypy/pyright config)
-- **Unit Tests**: `uv run pytest tests/ -v`
+- **Typecheck**: no mypy/pyright configuration; use repository Ruff checks
+- **Unit Tests**: `uv run pytest -q`
 - **ArcGIS integration tests**: run only from a configured ArcGIS Pro environment with `ARCGIS_INTEGRATION=1`
 - **Single Test**: `python -m pytest tests/ -v -k "<pattern>"`
-- **Build Toolboxes**: `python build_toolboxes.py`
-- **Clone ArcGIS Pro Env** (VS Code task): Run task **"1. Setup: Clone ArcGIS Pro Env"** from the Command Palette (`Ctrl+Shift+P`)
+- **Build Toolboxes**: `uv run python build_toolboxes.py`
+- **VS Code setup/tasks**: use the unnumbered Setup, Recreate, Build, Test, and Check tasks.
 
 ## Architecture & Directory Layout
 
@@ -43,7 +54,7 @@ This repository contains modular Python toolboxes for ArcGIS Pro, built via an A
 ## Coding Conventions & Gotchas
 
 - **Parameter formatting**: Enforce leading commas in `arcpy.Parameter()` definitions and dictionary/keyword arguments (see `.github/templates/tool_template.py` and `.github/prompts/new_tool.prompt`).
-- **Import strategy**: Ruff uses `fromEnvironment` — always develop within the Conda environment (`da_env` or `arcgispro-py3`) so imports resolve correctly.
+- **Import strategy**: use the uv `.venv` for ordinary development; use a dedicated ArcGIS clone only for ArcGIS integration.
 - **API bearer parameters**: Treat API `bearer` tokens as static client keys, not dynamic session tokens.
 - **Time-series column syntax**: When referencing time-series or project sequence data, the column name must be exactly `'Timeline'`.
 - **Cursor cleanup**: Always clean up `arcpy.da.InsertCursor`, `UpdateCursor`, and `SearchCursor` objects using `with` blocks or explicit `del` statements to prevent ArcGIS schema locking errors.
@@ -62,5 +73,5 @@ This repository contains modular Python toolboxes for ArcGIS Pro, built via an A
 - **Do not move or rename `src/utils/` modules** without updating all dependent tool scripts, as the bundler resolves utilities by exact module name. If a utility is renamed, re-run the build and check for missing imports.
 - **Do not check in `.pyt` files** — `dist/` is gitignored; they are published as release assets via the GitHub Action.
 - **Do not modify `.github/workflows/build-toolboxes.yml`** unless adding new toolbox folders or changing the build pipeline. The workflow runs `python build_toolboxes.py` and publishes `dist/*.pyt` as release assets.
-- **Do not add new dependencies to `requirements.txt`** without confirming they are not already available in the ArcGIS Pro Conda environment. Prefer using only `arcpy`, `pandas`, `requests`, and `shapely` (all pre-installed in ArcGIS Pro Python environments).
+- **Do not add dependencies** without checking the existing uv workspace, ArcGIS Pro Conda environment, and package compatibility. Prefer reusing `arcpy`, `pandas`, `requests`, `DuckDB`, and `shapely`/Geospatial packages already available where appropriate.
 - **Test files in `tests/`** exercise tool classes against a dummy geodatabase. Do not modify test database schemas without updating corresponding tool scripts.

@@ -4,7 +4,7 @@
 This repository uses a custom Python AST bundler to compile independent Python scripts into standalone ArcGIS Pro toolboxes (`.pyt`).
 - **`src/toolboxes/`**: Contains the independent tool scripts (`.py`). Each folder here represents a final `.pyt` file. Tools must be written as standard ArcGIS `object` classes with `getParameterInfo` and `execute` methods.
 - **`src/utils/`**: Contains shared utility modules (e.g., `auth.py`, `data_conversion.py`, `constants.py`). These are dynamically injected into the compiled `.pyt` files via the AST bundler only when explicitly imported by a tool. 
-- **`helpers/`**: Contains standalone data engineering and infrastructure scripts (e.g., Azure Synapse ingestion) that are NEVER compiled into the `.pyt` toolboxes.
+- **`packages/arcgis_pyt_packager/`**: Contains the independent AST packager package used by `build_toolboxes.py`.
 - **`dist/`**: The output directory for compiled toolboxes. Never write source code directly to this directory.
 
 ## Coding Standards & Syntax Preferences

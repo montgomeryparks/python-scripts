@@ -1,8 +1,16 @@
 {
   "version": "2.0.0",
+  "inputs": [
+    {
+      "id": "pytestArguments",
+      "type": "promptString",
+      "description": "Pytest arguments (for example: tests/toolboxes, tests/utils, tests -m unit)",
+      "default": "tests/"
+    }
+  ],
   "tasks": [
     {
-      "label": "0. Setup: Core .venv",
+      "label": "Setup: Core .venv",
       "type": "shell",
       "command": "uv",
       "args": ["sync", "--group", "dev"],
@@ -12,95 +20,97 @@
       "problemMatcher": []
     },
     {
-      "label": "0. Test: Core Unit Tests",
+      "label": "Setup: ArcGIS Integration",
+      "type": "shell",
+      "command": "powershell",
+      "args": [
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        "${workspaceFolder}\\scripts\\bootstrap_arcgis.ps1",
+        "-EnvironmentName",
+        "python-scripts"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}",
+        "shell": {
+          "executable": "cmd.exe",
+          "args": ["/d", "/c"]
+        }
+      },
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared"
+      }
+    },
+    {
+      "label": "Recreate: ArcGIS Integration",
+      "type": "shell",
+      "command": "powershell",
+      "args": [
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        "${workspaceFolder}\\scripts\\bootstrap_arcgis.ps1",
+        "-EnvironmentName",
+        "python-scripts",
+        "-Recreate"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}",
+        "shell": {
+          "executable": "cmd.exe",
+          "args": ["/d", "/c"]
+        }
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "Build: Compile PYT",
       "type": "shell",
       "command": "uv",
-      "args": ["run", "pytest", "tests/"],
+      "args": ["run", "python", "build_toolboxes.py"],
       "options": {
         "cwd": "${workspaceFolder}"
-      },
-      "problemMatcher": [],
-      "group": {
-        "kind": "test",
-        "isDefault": true
-      }
-    },
-    {
-      "label": "1. Setup: Clone ArcGIS Pro Env",
-      "type": "shell",
-      "command": "powershell",
-      "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}\\scripts\\bootstrap_arcgis.ps1", "-EnvironmentName", "python-scripts"],
-      "options": {
-        "shell": {
-          "executable": "cmd.exe",
-          "args": ["/d", "/c"]
-        }
-      },
-      "problemMatcher": [],
-      "presentation": {
-        "reveal": "always",
-        "panel": "shared"
-      }
-    },
-    {
-      "label": "2. Sync: Install Requirements",
-      "type": "shell",
-      "command": "powershell",
-      "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "${workspaceFolder}\\scripts\\bootstrap_arcgis.ps1", "-EnvironmentName", "python-scripts"],
-      "options": {
-        "shell": {
-          "executable": "cmd.exe",
-          "args": ["/d", "/c"]
-        }
-      },
-      "problemMatcher": [],
-      "presentation": {
-        "reveal": "always",
-        "panel": "shared"
-      }
-    },
-    {
-      "label": "3. Build: Compile PYT",
-      "type": "shell",
-      "command": "\"${command:python.interpreterPath}\"",
-      "args": ["build_toolboxes.py"],
-      "options": {
-        "shell": {
-          "executable": "cmd.exe",
-          "args": ["/d", "/c"]
-        }
       },
       "group": {
         "kind": "build",
         "isDefault": true
       },
-      "problemMatcher": [],
-      "presentation": {
-        "reveal": "always",
-        "panel": "shared",
-        "clear": true
-      }
+      "problemMatcher": []
     },
     {
-      "label": "4. Test: Run PyTest",
+      "label": "Test: Pytest",
       "type": "shell",
-      "command": "\"${command:python.interpreterPath}\"",
-      "args": ["-m", "pytest", "tests/"],
+      "command": "uv",
+      "args": ["run", "pytest", "${input:pytestArguments}"],
       "options": {
-        "shell": {
-          "executable": "cmd.exe",
-          "args": ["/d", "/c"]
-        }
+        "cwd": "${workspaceFolder}"
       },
       "group": {
         "kind": "test",
         "isDefault": true
       },
-      "problemMatcher": [],
-      "presentation": {
-        "reveal": "always",
-        "panel": "shared"
-      }
+      "problemMatcher": []
+    },
+    {
+      "label": "Check: Format and Lint",
+      "type": "shell",
+      "command": "powershell",
+      "args": [
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-Command",
+        "uv run ruff format --check .; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; uv run ruff check ."
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": []
     }
   ]
 }

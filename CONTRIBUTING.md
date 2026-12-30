@@ -13,6 +13,10 @@ uv run python build_toolboxes.py
 
 Do not modify files in `dist/`; it contains generated `.pyt` artifacts.
 
+Rebuilds must be deterministic across Python hash seeds. Utility resolution is ordered and the generated artifacts should have stable hashes.
+
+New behavioral tests should pass in the core `.venv` with mocked `arcpy`. Keep real ArcGIS and external-service checks explicit and optional.
+
 ## ArcGIS Integration
 
 Run ArcGIS-dependent work in a dedicated clone:
