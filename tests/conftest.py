@@ -22,6 +22,7 @@ class _Parameter:
         self.multiValue = kwargs.get("multiValue", False)
         self.enabled = True
         self.error = None
+        self.altered = False
 
     @property
     def value(self):
@@ -40,6 +41,14 @@ class _Parameter:
     def setErrorMessage(self, message):
         self.error = message
 
+    def setWarningMessage(self, message):
+        self.warning = message
+
+    def clearMessage(self):
+        self.error = None
+        if hasattr(self, "warning"):
+            del self.warning
+
 
 def _install_arcpy_stub():
     arcpy = types.ModuleType("arcpy")
@@ -53,7 +62,17 @@ def _install_arcpy_stub():
     arcpy.SetProgressorPosition = lambda *args, **kwargs: None
     arcpy.Exists = lambda path: path is not None
     arcpy.GetMessages = lambda severity=0: ""
-    arcpy.env = types.SimpleNamespace()
+    arcpy.env = types.SimpleNamespace(
+        workspace=None,
+        scratchFolder=None,
+        overwriteOutput=False,
+    )
+    arcpy.SpatialReference = lambda wkid: types.SimpleNamespace(wkid=wkid)
+    arcpy.management = types.SimpleNamespace()
+    arcpy.mp = types.SimpleNamespace(
+        ArcGISProject=lambda _name: types.SimpleNamespace(activeMap=None)
+    )
+    arcpy.ListFields = lambda _layer: []
     arcpy.ExecuteError = type("ExecuteError", (Exception,), {})
     arcpy.da = types.SimpleNamespace(
         InsertCursor=lambda *args, **kwargs: None,

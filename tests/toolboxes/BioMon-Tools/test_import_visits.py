@@ -185,6 +185,15 @@ def test_sample_status_values_follow_visit_type():
     assert "Planned" in status_map["HAB"]
 
 
+def test_synthesized_sample_workbook_validates(synth_visits_workbook):
+    errors, warnings = import_visits_mod.validate_visits_excel_schema(
+        str(synth_visits_workbook)
+    )
+
+    assert not errors
+    assert synth_visits_workbook.stat().st_size > 0
+
+
 @pytest.mark.skipif(
     not RUN_OPTIONAL_INTEGRATION
     or REPRESENTATIVE_WORKBOOK is None

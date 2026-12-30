@@ -157,3 +157,12 @@ def test_missing_seasonal_sheets_are_allowed(tmp_path):
     errors, _warnings = import_dep_data_mod.validate_excel_schema(str(xlsx_path))
 
     assert not errors
+
+
+def test_synthesized_sample_workbook_validates(synth_dep_workbook):
+    errors, warnings = import_dep_data_mod.validate_excel_schema(
+        str(synth_dep_workbook)
+    )
+
+    assert not errors
+    assert synth_dep_workbook.stat().st_size > 0
