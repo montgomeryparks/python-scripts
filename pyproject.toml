@@ -29,7 +29,7 @@ dev = [
 [tool.pytest.ini_options]
 testpaths = ["tests", "packages/arcgis_pyt_packager/tests"]
 pythonpath = ["."]
-addopts = "-ra"
+addopts = "-ra --cov=src --cov=packages/arcgis_pyt_packager/src --cov-report=term-missing --cov-fail-under=30"
 markers = [
     "unit: tests that run without ArcGIS Pro",
     "arcgis: tests that require arcpy and an ArcGIS Pro integration environment",

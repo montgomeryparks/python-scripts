@@ -74,6 +74,7 @@ def _install_arcpy_stub():
         ArcGISProject=lambda _name: types.SimpleNamespace(activeMap=None)
     )
     arcpy.ListFields = lambda _layer: []
+    arcpy.AddFieldDelimiters = lambda _layer, field: f"[{field}]"
     arcpy.ExecuteError = type("ExecuteError", (Exception,), {})
     arcpy.da = types.SimpleNamespace(
         InsertCursor=lambda *args, **kwargs: None,
