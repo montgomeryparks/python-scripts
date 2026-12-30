@@ -2,6 +2,7 @@ import importlib.util
 import os
 from pathlib import Path
 
+import duckdb
 import pandas as pd
 import pytest
 
@@ -194,3 +195,186 @@ def test_representative_dep_2026_workbook(tmp_path):
     ]
     assert invalid_statuses
     assert {status for status, _visit_type in invalid_statuses} == {"Sampled"}
+
+
+@pytest.mark.skipif(
+    REPRESENTATIVE_WORKBOOK is None or not REPRESENTATIVE_WORKBOOK.exists(),
+    reason="Representative Visits workbook is unavailable",
+)
+def test_representative_dep_2026_duckdb_transformation():
+    assert REPRESENTATIVE_WORKBOOK is not None
+
+    con = duckdb.connect(":memory:")
+    con.execute("INSTALL spatial; LOAD spatial")
+
+    raw_columns = [
+        "SOURCE_FILE VARCHAR",
+        "STATION VARCHAR",
+        "VISIT_DATE TIMESTAMP",
+        "VISIT_TYPE VARCHAR",
+    ]
+    for field in sorted(
+        import_visits_mod.ALLOWED_FIELDS
+        - set(import_visits_mod.REQUIRED_FIELDS)
+    ):
+        if field in import_visits_mod.INTEGER_FIELDS:
+            field_type = "INTEGER"
+        elif field in import_visits_mod.FLOAT_FIELDS:
+            field_type = "DOUBLE"
+        elif field in import_visits_mod.DATETIME_FIELDS:
+            field_type = "TIMESTAMP"
+        else:
+            field_type = "VARCHAR"
+        raw_columns.append(f'"{field}" {field_type}')
+
+    con.execute(
+        "CREATE TABLE raw_visits (" + ", ".join(raw_columns) + ");"
+    )
+    con.execute(
+        f"""
+        CREATE TEMP TABLE _stg_visits AS
+        SELECT * FROM read_xlsx(
+            '{str(REPRESENTATIVE_WORKBOOK).replace(chr(92), "/")}',
+            sheet='Visits',
+            all_varchar=true
+        );
+        """
+    )
+
+    select_items = [
+        (
+            f"'{REPRESENTATIVE_WORKBOOK.name.replace(chr(39), chr(39) * 2)}'"
+            " AS SOURCE_FILE"
+        ),
+        "TRIM(STATION::VARCHAR) AS STATION",
+        (
+            "COALESCE("
+            "TRY_CAST(VISIT_DATE AS TIMESTAMP),"
+            "CAST('1899-12-30' AS TIMESTAMP)"
+            " + INTERVAL (CAST(FLOOR(TRY_CAST(VISIT_DATE AS DOUBLE)) "
+            "AS INTEGER)) DAY"
+            ") + INTERVAL 12 HOUR AS VISIT_DATE"
+        ),
+        "UPPER(TRIM(VISIT_TYPE::VARCHAR)) AS VISIT_TYPE",
+    ]
+    stg_columns = {
+        str(row[1]).upper()
+        for row in con.execute(
+            "PRAGMA table_info('_stg_visits')"
+        ).fetchall()
+    }
+
+    for field in sorted(
+        import_visits_mod.ALLOWED_FIELDS
+        - set(import_visits_mod.REQUIRED_FIELDS)
+    ):
+        if field not in stg_columns:
+            select_items.append(f'NULL AS "{field}"')
+        elif field == "SAMPLEABLE":
+            cases = "\n".join(
+                f"WHEN LOWER(TRIM(\"SAMPLEABLE\"::VARCHAR)) "
+                f"= '{label}' THEN '{code}'"
+                for label, code in (
+                    import_visits_mod.SAMPLEABLE_LABEL_TO_CODE.items()
+                )
+            )
+            select_items.append(
+                "CASE "
+                + cases
+                + " ELSE NULLIF(TRIM(\"SAMPLEABLE\"::VARCHAR), '') "
+                + 'END AS "SAMPLEABLE"'
+            )
+        elif field in import_visits_mod.INTEGER_FIELDS:
+            select_items.append(
+                f'TRY_CAST(NULLIF(TRIM("{field}"::VARCHAR), \'\') '
+                f"AS INTEGER) AS \"{field}\""
+            )
+        elif field in import_visits_mod.FLOAT_FIELDS:
+            select_items.append(
+                f'TRY_CAST(NULLIF(TRIM("{field}"::VARCHAR), \'\') '
+                f"AS DOUBLE) AS \"{field}\""
+            )
+        elif field in import_visits_mod.DATETIME_FIELDS:
+            select_items.append(
+                f'TRY_CAST(NULLIF(TRIM("{field}"::VARCHAR), \'\') '
+                f"AS TIMESTAMP) AS \"{field}\""
+            )
+        else:
+            select_items.append(
+                f'NULLIF(TRIM("{field}"::VARCHAR), \'\') AS "{field}"'
+            )
+
+    con.execute(
+        "INSERT INTO raw_visits\nSELECT "
+        + ",\n".join(select_items)
+        + "\nFROM _stg_visits;"
+    )
+    assert con.execute("SELECT COUNT(*) FROM raw_visits").fetchone()[0] == 120
+
+    con.execute(
+        """
+        CREATE TABLE visits AS
+        SELECT r.*
+            , NULL::VARCHAR AS GlobalID
+            , NULL::GEOMETRY AS GEOM
+            , NULL::DOUBLE AS x
+            , NULL::DOUBLE AS y
+        FROM raw_visits r;
+
+        ALTER TABLE visits ADD COLUMN IMPORT_STATUS VARCHAR DEFAULT 'OK';
+        ALTER TABLE visits ADD COLUMN IMPORT_MESSAGE VARCHAR DEFAULT '';
+        """
+    )
+
+    con.execute(
+        """
+        UPDATE visits
+        SET IMPORT_STATUS = 'ERROR',
+            IMPORT_MESSAGE = CONCAT_WS(
+                ' | ',
+                NULLIF(IMPORT_MESSAGE, ''),
+                'SAMPLE_STATUS is invalid for VISIT_TYPE'
+            )
+        WHERE SAMPLE_STATUS IS NOT NULL
+          AND NOT (
+            (
+                VISIT_TYPE = 'BIB'
+                AND LOWER(TRIM(SAMPLE_STATUS)) IN (
+                    'planned', 'collected', 'subsampled', 'prelim id',
+                    'final id', 'entered', 'reviewed', 'approved'
+                )
+            )
+            OR (
+                VISIT_TYPE = 'BIF'
+                AND LOWER(TRIM(SAMPLE_STATUS)) IN (
+                    'planned', 'collected', 'entered', 'reviewed', 'approved'
+                )
+            )
+            OR (
+                VISIT_TYPE = 'HAB'
+                AND LOWER(TRIM(SAMPLE_STATUS)) IN (
+                    'planned', 'collected', 'entered', 'reviewed', 'approved'
+                )
+            )
+          );
+        """
+    )
+
+    preview = con.execute(
+        """
+        SELECT
+            SOURCE_FILE
+            , 'Visits' AS PREVIEW_SOURCE
+            , IMPORT_STATUS
+            , IMPORT_MESSAGE
+            , * EXCLUDE (
+                SOURCE_FILE,
+                GlobalID,
+                IMPORT_STATUS,
+                IMPORT_MESSAGE
+            )
+        FROM visits
+        WHERE GlobalID IS NULL
+        """
+    ).fetchdf()
+    assert preview.shape[0] == 120

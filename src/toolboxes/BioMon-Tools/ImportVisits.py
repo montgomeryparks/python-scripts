@@ -470,6 +470,27 @@ def _refresh_visits_existing(con: duckdb.DuckDBPyConnection, token: str) -> None
     """)
 
 
+def _execute_duckdb(
+    con: duckdb.DuckDBPyConnection,
+    stage: str,
+    sql: str,
+) -> None:
+    """Execute SQL and add an import-stage label to parser/binder errors.
+
+    Args:
+        con: Active in-memory DuckDB connection.
+        stage: Human-readable description of the operation.
+        sql: SQL statement to execute.
+
+    Raises:
+        ValueError: With the stage and original DuckDB error message.
+    """
+    try:
+        con.execute(sql)
+    except duckdb.Error as exc:
+        raise ValueError(f"DuckDB failed during {stage}: {exc}") from exc
+
+
 class ImportVisits:
     def __init__(self):
         self.label = "Import Visits"
@@ -612,23 +633,29 @@ class ImportVisits:
                     raw_columns.append(f'"{field}" TIMESTAMP')
                 else:
                     raw_columns.append(f'"{field}" VARCHAR')
-            con.execute(
+            _execute_duckdb(
+                con,
+                "creating the raw Visits table",
                 "CREATE OR REPLACE TABLE raw_visits ("
                 + ", ".join(raw_columns)
-                + ");"
+                + ");",
             )
 
             for target_file in file_list:
                 base_name = os.path.basename(target_file)
                 safe_target_file = target_file.replace("\\", "/")
-                con.execute(f"""
-                    CREATE OR REPLACE TEMP TABLE _stg_visits AS
-                    SELECT * FROM read_xlsx(
-                        '{safe_target_file}',
-                        sheet='Visits',
-                        all_varchar=true
-                    );
-                """)
+                _execute_duckdb(
+                    con,
+                    f"reading the Visits sheet from {base_name}",
+                    f"""
+                        CREATE OR REPLACE TEMP TABLE _stg_visits AS
+                        SELECT * FROM read_xlsx(
+                            '{safe_target_file}',
+                            sheet='Visits',
+                            all_varchar=true
+                        );
+                    """,
+                )
 
                 stg_columns = {
                     str(row[1]).upper()
@@ -682,28 +709,34 @@ class ImportVisits:
                             f'NULLIF(TRIM("{field}"::VARCHAR), '') AS "{field}"'
                         )
 
-                con.execute(
+                _execute_duckdb(
+                    con,
+                    f"transforming the Visits sheet from {base_name}",
                     "INSERT INTO raw_visits\nSELECT "
                     + ",\n".join(select_items)
-                    + "\nFROM _stg_visits;"
+                    + "\nFROM _stg_visits;",
                 )
 
-            con.execute("""
-                CREATE OR REPLACE TABLE visits AS
-                SELECT
-                    r.*
-                    , ve.GlobalID
-                    , COALESCE(ve.geom, s.geom) AS GEOM
-                    , ST_X(COALESCE(ve.geom, s.geom)) AS x
-                    , ST_Y(COALESCE(ve.geom, s.geom)) AS y
-                FROM raw_visits r
-                LEFT JOIN visits_existing ve
-                    ON r.STATION = ve.STATION
-                    AND r.VISIT_TYPE = ve.VISIT_TYPE
-                    AND DATE(r.VISIT_DATE) = DATE(ve.VISIT_DATE)
-                LEFT JOIN stations s
-                    ON r.STATION = s.STATION;
-            """)
+            _execute_duckdb(
+                con,
+                "joining Visit rows to stations and existing visits",
+                """
+                    CREATE OR REPLACE TABLE visits AS
+                    SELECT
+                        r.*
+                        , ve.GlobalID
+                        , COALESCE(ve.geom, s.geom) AS GEOM
+                        , ST_X(COALESCE(ve.geom, s.geom)) AS x
+                        , ST_Y(COALESCE(ve.geom, s.geom)) AS y
+                    FROM raw_visits r
+                    LEFT JOIN visits_existing ve
+                        ON r.STATION = ve.STATION
+                        AND r.VISIT_TYPE = ve.VISIT_TYPE
+                        AND DATE(r.VISIT_DATE) = DATE(ve.VISIT_DATE)
+                    LEFT JOIN stations s
+                        ON r.STATION = s.STATION;
+                """,
+            )
 
             con.execute("""
                 ALTER TABLE visits
@@ -777,17 +810,21 @@ class ImportVisits:
             """)
 
             for field in RANGE_FIELDS_20:
-                con.execute(f"""
-                    UPDATE visits
-                    SET IMPORT_STATUS = 'ERROR',
-                        IMPORT_MESSAGE = CONCAT_WS(
-                            ' | ',
-                            NULLIF(IMPORT_MESSAGE, ''),
-                            'Invalid {field} (Must be 0-20)'
-                        )
-                    WHERE "{field}" IS NOT NULL
-                      AND ("{field}" < 0 OR "{field}" > 20);
-                """)
+                _execute_duckdb(
+                    con,
+                    f"validating {field}",
+                    f"""
+                        UPDATE visits
+                        SET IMPORT_STATUS = 'ERROR',
+                            IMPORT_MESSAGE = CONCAT_WS(
+                                ' | ',
+                                NULLIF(IMPORT_MESSAGE, ''),
+                                'Invalid {field} (Must be 0-20)'
+                            )
+                        WHERE "{field}" IS NOT NULL
+                          AND ("{field}" < 0 OR "{field}" > 20);
+                    """,
+                )
 
             range_fields_10 = (
                 "RHAB_STABILITY_LB",
@@ -796,34 +833,42 @@ class ImportVisits:
                 "RHAB_BUFFER_RB",
             )
             for field in range_fields_10:
-                con.execute(f"""
-                    UPDATE visits
-                    SET IMPORT_STATUS = 'ERROR',
-                        IMPORT_MESSAGE = CONCAT_WS(
-                            ' | ',
-                            NULLIF(IMPORT_MESSAGE, ''),
-                            'Invalid {field} (Must be 0-10)'
-                        )
-                    WHERE "{field}" IS NOT NULL
-                      AND ("{field}" < 0 OR "{field}" > 10);
-                """)
+                _execute_duckdb(
+                    con,
+                    f"validating {field}",
+                    f"""
+                        UPDATE visits
+                        SET IMPORT_STATUS = 'ERROR',
+                            IMPORT_MESSAGE = CONCAT_WS(
+                                ' | ',
+                                NULLIF(IMPORT_MESSAGE, ''),
+                                'Invalid {field} (Must be 0-10)'
+                            )
+                        WHERE "{field}" IS NOT NULL
+                          AND ("{field}" < 0 OR "{field}" > 10);
+                    """,
+                )
 
             for field, allowed_values in CHOICE_FIELDS.items():
                 escaped_values = ", ".join(
                     "'" + str(value).replace("'", "''") + "'"
                     for value in sorted(allowed_values)
                 )
-                con.execute(f"""
-                    UPDATE visits
-                    SET IMPORT_STATUS = 'ERROR',
-                        IMPORT_MESSAGE = CONCAT_WS(
-                            ' | ',
-                            NULLIF(IMPORT_MESSAGE, ''),
-                            'Invalid {field}'
-                        )
-                    WHERE "{field}" IS NOT NULL
-                      AND TRIM("{field}"::VARCHAR) NOT IN ({escaped_values});
-                """)
+                _execute_duckdb(
+                    con,
+                    f"validating the {field} choice",
+                    f"""
+                        UPDATE visits
+                        SET IMPORT_STATUS = 'ERROR',
+                            IMPORT_MESSAGE = CONCAT_WS(
+                                ' | ',
+                                NULLIF(IMPORT_MESSAGE, ''),
+                                'Invalid {field}'
+                            )
+                        WHERE "{field}" IS NOT NULL
+                          AND TRIM("{field}"::VARCHAR) NOT IN ({escaped_values});
+                    """,
+                )
 
             con.execute("""
                 UPDATE visits
