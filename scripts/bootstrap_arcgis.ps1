@@ -43,9 +43,9 @@ if ($LASTEXITCODE -ne 0) {
 
 Push-Location $RepositoryRoot
 try {
-    & $CondaExecutable run --name $EnvironmentName python -m pip install --group dev
+    & $CondaExecutable run --name $EnvironmentName python -m pip install pre-commit pytest pytest-cov ruff
     if ($LASTEXITCODE -ne 0) {
-        throw "Failed to install development dependency groups in '$EnvironmentName'."
+        throw "Failed to install development tools in '$EnvironmentName'."
     }
 } finally {
     Pop-Location
