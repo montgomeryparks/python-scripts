@@ -41,9 +41,14 @@ if ($LASTEXITCODE -ne 0) {
     throw "Could not resolve Python for environment '$EnvironmentName'."
 }
 
-& $CondaExecutable run --name $EnvironmentName python -m pip install -r (Join-Path $RepositoryRoot "requirements-dev.txt")
-if ($LASTEXITCODE -ne 0) {
-    throw "Failed to install development tools in '$EnvironmentName'."
+Push-Location $RepositoryRoot
+try {
+    & $CondaExecutable run --name $EnvironmentName python -m pip install --group dev
+    if ($LASTEXITCODE -ne 0) {
+        throw "Failed to install development dependency groups in '$EnvironmentName'."
+    }
+} finally {
+    Pop-Location
 }
 
 & $CondaExecutable run --name $EnvironmentName python -m pip install -e (Join-Path $RepositoryRoot "packages\arcgis_pyt_packager")
