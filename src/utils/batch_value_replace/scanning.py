@@ -104,12 +104,10 @@ def run_scan(config: BatchValueReplaceConfig, message_handler=None) -> ScanResul
                                 return_geometry=False,
                             ).features
                             for feat in features:
-                                oid = feat.attributes.get(
-                                    "OBJECTID"
-                                ) or feat.attributes.get("objectid")
-                                current_val = str(
-                                    feat.attributes.get(target_field, "")
-                                ).strip()
+                                oid = feat.attributes.get("OBJECTID") or feat.attributes.get(
+                                    "objectid"
+                                )
+                                current_val = str(feat.attributes.get(target_field, "")).strip()
 
                                 if current_val in mapping:
                                     matching_records += 1
@@ -156,9 +154,7 @@ def run_scan(config: BatchValueReplaceConfig, message_handler=None) -> ScanResul
                                             "Current Value": current_val,
                                             "Corrected Value": corrected_val,
                                             "Match Status": match_status,
-                                            "Eligible for Update": "Yes"
-                                            if eligible
-                                            else "No",
+                                            "Eligible for Update": "Yes" if eligible else "No",
                                             "Update Selected": "No",
                                             "Update Result": "",
                                             "Update Message": update_reason,
@@ -172,9 +168,7 @@ def run_scan(config: BatchValueReplaceConfig, message_handler=None) -> ScanResul
                             query_status, query_message = "WARNING", clean_msg
         except Exception as e:
             _, _, code, clean_msg = classify_error(e)
-            log_err(
-                f"Error querying candidate {title} / {lname}: HTTP {code} - {clean_msg}"
-            )
+            log_err(f"Error querying candidate {title} / {lname}: HTTP {code} - {clean_msg}")
             query_status, query_message = "ERROR", clean_msg
 
         summary_row = {
@@ -257,9 +251,7 @@ def run_scan(config: BatchValueReplaceConfig, message_handler=None) -> ScanResul
     run_info = {
         "Operation Mode": "Scan",
         "Interface": "CLI / ArcPy Tool",
-        "Connection Method": "Explicit Portal"
-        if config.portal_url
-        else "Saved Profile",
+        "Connection Method": "Explicit Portal" if config.portal_url else "Saved Profile",
         "Profile Name": config.profile or "",
         "Portal URL": portal_url,
         "Authenticated Username": authenticated_user,

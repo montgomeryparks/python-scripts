@@ -331,8 +331,7 @@ class CreateImportTemplate:
     def __init__(self):
         self.label = "Create Import Template"
         self.description = (
-            "Creates a standardized .xlsx template for Import DEP Data "
-            "or Import Visits."
+            "Creates a standardized .xlsx template for Import DEP Data or Import Visits."
         )
         self.canRunInBackground = False
 

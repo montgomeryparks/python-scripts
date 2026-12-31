@@ -14,6 +14,7 @@ from src.utils.auth import get_portal_token
 
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 logger = logging.getLogger("biomon_tools")
+ARCGIS_HTTP_TIMEOUT_SECONDS = 60
 
 
 def featureservice_to_df(
@@ -22,6 +23,7 @@ def featureservice_to_df(
     where: str = "1=1",
     out_sr: int = 2248,
     token: str = "",
+    timeout: float = ARCGIS_HTTP_TIMEOUT_SECONDS,
 ) -> pd.DataFrame:
     base_url = url.rstrip("/")
     query_url = f"{base_url}/query"
@@ -29,7 +31,12 @@ def featureservice_to_df(
     if token:
         base_params["token"] = token
 
-    access_resp = requests.get(base_url, params=base_params, verify=False)
+    access_resp = requests.get(
+        base_url,
+        params=base_params,
+        verify=False,
+        timeout=timeout,
+    )
     access_resp.raise_for_status()
     access_data = access_resp.json()
     if "error" in access_data:
@@ -39,13 +46,16 @@ def featureservice_to_df(
                 token = get_portal_token()
             if token:
                 base_params["token"] = token
-                arcpy.AddMessage(
-                    "Service is private; token will be included in requests."
-                )
+                arcpy.AddMessage("Service is private; token will be included in requests.")
     elif not token:
         arcpy.AddMessage("Service is public; no token needed.")
 
-    meta_resp = requests.get(base_url, params=base_params, verify=False)
+    meta_resp = requests.get(
+        base_url,
+        params=base_params,
+        verify=False,
+        timeout=timeout,
+    )
     meta_resp.raise_for_status()
     meta_data = meta_resp.json()
     if "error" in meta_data:
@@ -55,7 +65,12 @@ def featureservice_to_df(
     max_record_count = meta_data.get("maxRecordCount", 1000)
 
     count_params = {**base_params, "where": where, "returnCountOnly": "true"}
-    count_resp = requests.get(query_url, params=count_params, verify=False)
+    count_resp = requests.get(
+        query_url,
+        params=count_params,
+        verify=False,
+        timeout=timeout,
+    )
     count_resp.raise_for_status()
     count_data = count_resp.json()
     if "error" in count_data:
@@ -64,9 +79,7 @@ def featureservice_to_df(
         )
     total_records = count_data.get("count", 0)
 
-    arcpy.AddMessage(
-        f"Total records to fetch: {total_records} (Page size: {max_record_count})"
-    )
+    arcpy.AddMessage(f"Total records to fetch: {total_records} (Page size: {max_record_count})")
 
     all_features = []
     offset = 0
@@ -74,9 +87,7 @@ def featureservice_to_df(
     while offset < total_records:
         fetch_params = {
             "where": where,
-            "outFields": (
-                ",".join(out_fields) if isinstance(out_fields, list) else out_fields
-            ),
+            "outFields": (",".join(out_fields) if isinstance(out_fields, list) else out_fields),
             "outSR": out_sr,
             "f": "geojson",
             "resultOffset": offset,
@@ -85,7 +96,12 @@ def featureservice_to_df(
         if token:
             fetch_params["token"] = token
 
-        response = requests.get(query_url, params=fetch_params, verify=False)
+        response = requests.get(
+            query_url,
+            params=fetch_params,
+            verify=False,
+            timeout=timeout,
+        )
         response.raise_for_status()
         data = response.json()
 
@@ -128,9 +144,7 @@ def df_to_esri_features(
 ) -> list[dict[str, Any]]:
     """Converts a DataFrame into Esri JSON feature dictionaries for applyEdits."""
     drop_cols = {"GEOM", "geom", "GEOMWKB", "row_num", "x", "y"}
-    drop_cols.update(
-        col for col in df.columns if col.startswith("_IMPORT_FIELD_")
-    )
+    drop_cols.update(col for col in df.columns if col.startswith("_IMPORT_FIELD_"))
     features = []
 
     for _, row in df.iterrows():
@@ -141,11 +155,7 @@ def df_to_esri_features(
             if col in drop_cols:
                 continue
 
-            if (
-                pd.isna(val)
-                or val is None
-                or (isinstance(val, float) and math.isnan(val))
-            ):
+            if pd.isna(val) or val is None or (isinstance(val, float) and math.isnan(val)):
                 attributes[col] = None
             elif isinstance(val, pd.Timestamp) or type(val).__name__ in (
                 "date",
@@ -185,6 +195,7 @@ def run_apply_edits(
     token: str = "",
     is_update: bool = False,
     chunk_size: int = 500,
+    timeout: float = ARCGIS_HTTP_TIMEOUT_SECONDS,
 ) -> list[dict[str, Any]]:
     """Pushes feature additions or updates to an ArcGIS Feature Service via applyEdits."""
     if not features:
@@ -208,14 +219,17 @@ def run_apply_edits(
             data["adds"] = json.dumps(chunk)
             action_name = "Add"
 
-        resp = requests.post(edits_url, data=data, verify=False)
+        resp = requests.post(
+            edits_url,
+            data=data,
+            verify=False,
+            timeout=timeout,
+        )
         resp.raise_for_status()
         res_json = resp.json()
 
         if "error" in res_json:
-            raise RuntimeError(
-                f"ArcGIS applyEdits Error (Layer {layer_id}): {res_json['error']}"
-            )
+            raise RuntimeError(f"ArcGIS applyEdits Error (Layer {layer_id}): {res_json['error']}")
 
         results_key = "updateResults" if is_update else "addResults"
         results = res_json.get(results_key, [])
@@ -263,11 +277,7 @@ def featureclass_to_df(
 
     cursor_fields = list(fields)
 
-    if (
-        oid_field_out
-        and oid_field_out not in cursor_fields
-        and hasattr(desc, "OIDFieldName")
-    ):
+    if oid_field_out and oid_field_out not in cursor_fields and hasattr(desc, "OIDFieldName"):
         cursor_fields.insert(0, desc.OIDFieldName)
 
     if is_spatial and "SHAPE@WKB" not in cursor_fields:
@@ -353,14 +363,10 @@ def duckdb_to_memory(
             f"Output Dataset Name '{raw_out_name}' was scrubbed to '{out_name}' to meet workspace naming rules."
         )
 
-    is_select = bool(
-        re.match(r"^\s*(SELECT|WITH)\b", source_query_or_table, re.IGNORECASE)
-    )
+    is_select = bool(re.match(r"^\s*(SELECT|WITH)\b", source_query_or_table, re.IGNORECASE))
     temp_tbl = "_duckdb_to_mem_tmp"
     if is_select:
-        con.execute(
-            f"CREATE OR REPLACE TEMP TABLE {temp_tbl} AS {source_query_or_table}"
-        )
+        con.execute(f"CREATE OR REPLACE TEMP TABLE {temp_tbl} AS {source_query_or_table}")
     else:
         con.execute(
             f"CREATE OR REPLACE TEMP TABLE {temp_tbl} AS SELECT * FROM {source_query_or_table}"
@@ -431,9 +437,7 @@ def duckdb_to_memory(
     if rename_map:
         res_df = res_df.rename(columns=rename_map)
 
-    duckdb_geom_map: dict[
-        str, Literal["POINT", "MULTIPOINT", "POLYGON", "POLYLINE"]
-    ] = {
+    duckdb_geom_map: dict[str, Literal["POINT", "MULTIPOINT", "POLYGON", "POLYLINE"]] = {
         "POINT": "POINT",
         "LINESTRING": "POLYLINE",
         "POLYGON": "POLYGON",
@@ -445,11 +449,7 @@ def duckdb_to_memory(
 
     is_spatial_output = False
     out_geom: Literal["POINT", "MULTIPOINT", "POLYGON", "POLYLINE"] = "POLYGON"
-    sr_obj = (
-        arcpy.SpatialReference(spatial_ref)
-        if isinstance(spatial_ref, int)
-        else spatial_ref
-    )
+    sr_obj = arcpy.SpatialReference(spatial_ref) if isinstance(spatial_ref, int) else spatial_ref
 
     if shape_col and shape_col in res_df.columns:
         try:
@@ -463,9 +463,7 @@ def duckdb_to_memory(
                 exc_info=True,
             )
 
-        arcpy.management.CreateFeatureclass(
-            "memory", out_name, out_geom, spatial_reference=sr_obj
-        )
+        arcpy.management.CreateFeatureclass("memory", out_name, out_geom, spatial_reference=sr_obj)
         is_spatial_output = True
     else:
         arcpy.management.CreateTable("memory", out_name)

@@ -4,7 +4,8 @@ import arcpy
 # from src.utils.data_conversion import featureclass_to_df
 # from src.utils.auth import get_portal_token
 
-class TemplateTool(object):
+
+class TemplateTool:
     def __init__(self):
         self.label = "Tool Name"
         self.description = "Tool Description."
@@ -13,13 +14,13 @@ class TemplateTool(object):
     def getParameterInfo(self):
         # NOTE: Enforce leading commas for all parameter definitions
         param_example = arcpy.Parameter(
-            displayName="Example Parameter"
-            ,name="example_param"
-            ,datatype="GPString"
-            ,parameterType="Required"
-            ,direction="Input"
+            displayName="Example Parameter",
+            name="example_param",
+            datatype="GPString",
+            parameterType="Required",
+            direction="Input",
         )
-        
+
         params = [param_example]
         return params
 
@@ -41,12 +42,12 @@ class TemplateTool(object):
 
         try:
             arcpy.AddMessage(f"Executing with {example_val}")
-            
+
         except arcpy.ExecuteError:
             arcpy.AddError(arcpy.GetMessages(2))
         except Exception as e:
             arcpy.AddError(f"Unexpected error: {str(e)}")
         finally:
             arcpy.ResetProgressor()
-            
+
         return

@@ -1,0 +1,46 @@
+[project]
+name = "montgomeryparks-python-scripts"
+version = "0.1.0"
+description = "Source scripts and custom Python toolboxes for Montgomery Parks"
+requires-python = ">=3.10"
+dependencies = [
+    "arcgis-pyt-packager",
+    "duckdb",
+    "openpyxl",
+    "pandas",
+    "requests",
+    "urllib3",
+]
+
+[tool.uv.workspace]
+members = ["packages/arcgis_pyt_packager"]
+
+[tool.uv.sources]
+arcgis-pyt-packager = { workspace = true }
+
+[dependency-groups]
+dev = [
+    "pre-commit",
+    "pytest",
+    "pytest-cov",
+    "ruff",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests", "packages/arcgis_pyt_packager/tests"]
+pythonpath = ["."]
+addopts = "-ra --cov=src --cov=packages/arcgis_pyt_packager/src --cov-report=term-missing --cov-fail-under=30"
+markers = [
+    "unit: tests that run without ArcGIS Pro",
+    "arcgis: tests that require arcpy and an ArcGIS Pro integration environment",
+    "integration: tests that require external services or optional local data",
+]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 100
+exclude = ["dist"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+ignore = ["E501"]

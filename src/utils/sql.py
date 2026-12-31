@@ -23,7 +23,7 @@ def extract_where_clauses(sql_query, layer_field_map):
     logger.info("--- Starting Spatial Predicate Pushdown Analysis ---")
     pushdown_clauses = {tbl: [] for tbl in layer_field_map}
 
-    ci_layer_map = {k.lower(): k for k in layer_field_map.keys()}
+    ci_layer_map = {k.lower(): k for k in layer_field_map}
     logger.info(f"Available Map Layers: {list(ci_layer_map.keys())}")
 
     alias_map = {}
@@ -73,19 +73,13 @@ def extract_where_clauses(sql_query, layer_field_map):
         cond_no_strings = re.sub(r"'[^']*'", "''", cond_clean)
 
         if re.search(r"\b(ST_\w+|regexp_matches)\b", cond_no_strings, re.IGNORECASE):
-            logger.info(
-                f"Skipping condition (contains spatial/DuckDB function): {cond_clean}"
-            )
+            logger.info(f"Skipping condition (contains spatial/DuckDB function): {cond_clean}")
             continue
 
         matched_tables = set()
 
-        prefix_matches = re.findall(
-            r"\b([a-zA-Z0-9_]+)\.[a-zA-Z0-9_]+\b", cond_no_strings
-        )
-        logger.info(
-            f"Evaluating Condition: '{cond_clean}' | Extracted Prefixes: {prefix_matches}"
-        )
+        prefix_matches = re.findall(r"\b([a-zA-Z0-9_]+)\.[a-zA-Z0-9_]+\b", cond_no_strings)
+        logger.info(f"Evaluating Condition: '{cond_clean}' | Extracted Prefixes: {prefix_matches}")
 
         for prefix in prefix_matches:
             prefix_lower = prefix.lower()
@@ -96,9 +90,7 @@ def extract_where_clauses(sql_query, layer_field_map):
             cond_stripped = re.sub(r"\b[a-zA-Z0-9_]+\.", "", cond_no_strings)
             for tbl_name, fields in layer_field_map.items():
                 for f in fields:
-                    if re.search(
-                        rf"\b{re.escape(f.name)}\b", cond_stripped, re.IGNORECASE
-                    ):
+                    if re.search(rf"\b{re.escape(f.name)}\b", cond_stripped, re.IGNORECASE):
                         matched_tables.add(tbl_name)
                         break
 
@@ -113,8 +105,7 @@ def extract_where_clauses(sql_query, layer_field_map):
             )
 
     final_clauses = {
-        tbl: " AND ".join(clauses) if clauses else ""
-        for tbl, clauses in pushdown_clauses.items()
+        tbl: " AND ".join(clauses) if clauses else "" for tbl, clauses in pushdown_clauses.items()
     }
     logger.info(f"Final Pushdown Filters: {final_clauses}")
     logger.info("--------------------------------------------------")

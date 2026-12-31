@@ -62,6 +62,11 @@ def run_update(config: BatchValueReplaceConfig, message_handler=None) -> UpdateR
 
     updates_by_resource = {}
     item_ids_to_fetch = set()
+    items_inspected = 0
+    selected_rows = selected_rows.sort_values(
+        by=[column for column in ("Item ID", "Layer/Table ID") if column in selected_rows.columns],
+        kind="stable",
+    )
     for _, row in selected_rows.iterrows():
         item_id = str(row.get("Item ID", ""))
         layer_id = row.get("Layer/Table ID", 0)
@@ -79,7 +84,7 @@ def run_update(config: BatchValueReplaceConfig, message_handler=None) -> UpdateR
     successful_updates_count = 0
     failed_updates_count = 0
     skipped_updates_count = 0
-    for item_id in item_ids_to_fetch:
+    for item_id in sorted(item_ids_to_fetch):
         items_inspected += 1
         try:
             item = gis.content.get(item_id)
@@ -87,9 +92,7 @@ def run_update(config: BatchValueReplaceConfig, message_handler=None) -> UpdateR
                 raise ValueError(f"Item ID {item_id} not found on portal.")
         except Exception as exc:
             status, err_type, code, clean_msg = classify_error(exc)
-            log_warn(
-                f"Item ID '{item_id}' unavailable: HTTP {code} ({status}) - {clean_msg}"
-            )
+            log_warn(f"Item ID '{item_id}' unavailable: HTTP {code} ({status}) - {clean_msg}")
             broken_resources.append(
                 {
                     "Portal URL": portal_url,
@@ -149,7 +152,7 @@ def run_update(config: BatchValueReplaceConfig, message_handler=None) -> UpdateR
                 continue
 
             matched_res_tuple = None
-            for (rtype, rlid), rtuple in resource_map.items():
+            for (_rtype, rlid), rtuple in resource_map.items():
                 if str(rlid) == str(target_layer_id):
                     matched_res_tuple = rtuple
                     break
@@ -169,8 +172,8 @@ def run_update(config: BatchValueReplaceConfig, message_handler=None) -> UpdateR
             res, res_type, layer_id = matched_res_tuple
             res_url = f"{service_url}/{layer_id}" if service_url else ""
             layer_name = getattr(res, "properties", {}).get("name", "Layer")
-
-            can_edit, perm_status, perm_reason = determine_edit_permission(gis, item, res)
+            can_edit, _perm_status, perm_reason = determine_edit_permission(gis, item, res)
+            editing_supported = can_edit
 
             layer_successful = 0
             layer_failed = 0
@@ -205,9 +208,7 @@ def run_update(config: BatchValueReplaceConfig, message_handler=None) -> UpdateR
                                 )
                             else:
                                 feat = q_res.features[0]
-                                current_val = str(
-                                    feat.attributes.get(target_field, "")
-                                ).strip()
+                                current_val = str(feat.attributes.get(target_field, "")).strip()
 
                                 if current_val != scanned_prev_val:
                                     layer_skipped += 1
@@ -242,9 +243,7 @@ def run_update(config: BatchValueReplaceConfig, message_handler=None) -> UpdateR
                                             }
                                         )
                                     else:
-                                        feat.attributes[target_field] = (
-                                            expected_corrected
-                                        )
+                                        feat.attributes[target_field] = expected_corrected
                                         features_to_edit.append((feat, row))
                         except Exception as val_err:
                             layer_failed += 1
@@ -261,9 +260,7 @@ def run_update(config: BatchValueReplaceConfig, message_handler=None) -> UpdateR
                             edits_list = [item[0] for item in features_to_edit]
                             rows_list = [item[1] for item in features_to_edit]
                             edit_results = res.edit_features(updates=edits_list)
-                            for idx_f, f_res in enumerate(
-                                edit_results.get("updateResults", [])
-                            ):
+                            for idx_f, f_res in enumerate(edit_results.get("updateResults", [])):
                                 feat_row = rows_list[idx_f]
                                 if f_res.get("success"):
                                     layer_successful += 1
@@ -328,9 +325,7 @@ def run_update(config: BatchValueReplaceConfig, message_handler=None) -> UpdateR
                     "Target Fields": config.fields,
                     "Editing Supported": "Yes" if editing_supported else "No",
                     "Active User Can Edit": "Yes" if editing_supported else "No",
-                    "Edit Permission Status": "EDITABLE"
-                    if editing_supported
-                    else "READ_ONLY",
+                    "Edit Permission Status": "EDITABLE" if editing_supported else "READ_ONLY",
                     "Edit Permission Reason": "Layer supports editing."
                     if editing_supported
                     else "Layer is read-only.",
@@ -347,9 +342,7 @@ def run_update(config: BatchValueReplaceConfig, message_handler=None) -> UpdateR
     run_info = {
         "Operation Mode": "Update",
         "Interface": "CLI / ArcPy Tool",
-        "Connection Method": "Explicit Portal"
-        if config.portal_url
-        else "Saved Profile",
+        "Connection Method": "Explicit Portal" if config.portal_url else "Saved Profile",
         "Profile Name": config.profile or "",
         "Portal URL": portal_url,
         "Authenticated Username": authenticated_user,
@@ -371,6 +364,28 @@ def run_update(config: BatchValueReplaceConfig, message_handler=None) -> UpdateR
         "Run Completed": run_completed,
         "Run Status": "SUCCESS",
     }
+
+    feature_updates_out.sort(
+        key=lambda row: (
+            str(row.get("Item ID", "")),
+            str(row.get("Layer/Table ID", "")),
+            str(row.get("OBJECTID", "")),
+        )
+    )
+    layer_summary_out.sort(
+        key=lambda row: (
+            str(row.get("Item ID", "")),
+            str(row.get("Layer/Table ID", "")),
+            str(row.get("Layer/Table Name", "")),
+        )
+    )
+    broken_resources.sort(
+        key=lambda row: (
+            str(row.get("Discovery Sequence", "")),
+            str(row.get("Item ID", "")),
+            str(row.get("Layer/Table ID", "")),
+        )
+    )
 
     result = UpdateResult(
         feature_updates=feature_updates_out,

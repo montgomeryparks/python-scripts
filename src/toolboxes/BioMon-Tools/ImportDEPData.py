@@ -183,25 +183,18 @@ def validate_excel_schema(xlsx_path: str) -> tuple[list[str], list[str]]:
             df_header = pd.read_excel(xlsx_path, sheet_name=sheet_name, nrows=0)
             actual_cols_upper = {str(col).strip().upper() for col in df_header.columns}
 
-            missing_cols = [
-                col for col in req_cols if col.upper() not in actual_cols_upper
-            ]
+            missing_cols = [col for col in req_cols if col.upper() not in actual_cols_upper]
             if missing_cols:
                 errors.append(
                     f"[{file_name}] Sheet '{sheet_name}' is missing required field(s): {', '.join(missing_cols)}"
                 )
 
-            if (
-                sheet_name in {"PhysChem", "Rhab"}
-                and "MON_TYPE" not in actual_cols_upper
-            ):
+            if sheet_name in {"PhysChem", "Rhab"} and "MON_TYPE" not in actual_cols_upper:
                 warnings.append(
                     f"[{file_name}] Sheet '{sheet_name}' is missing optional field 'MON_TYPE'. Visit types will be inferred from counts or defaulted."
                 )
         except (OSError, ValueError, KeyError, RuntimeError) as e:
-            errors.append(
-                f"[{file_name}] Error inspecting columns in sheet '{sheet_name}': {e}"
-            )
+            errors.append(f"[{file_name}] Error inspecting columns in sheet '{sheet_name}': {e}")
 
     return errors, warnings
 
@@ -339,14 +332,10 @@ class ImportBioMonDEPExcel:
 
         if all_errors:
             formatted_errors = "\n - ".join(all_errors)
-            param_xlsx.setErrorMessage(
-                f"Excel Schema Validation Failed:\n - {formatted_errors}"
-            )
+            param_xlsx.setErrorMessage(f"Excel Schema Validation Failed:\n - {formatted_errors}")
         elif all_warnings:
             formatted_warnings = "\n - ".join(all_warnings)
-            param_xlsx.setWarningMessage(
-                f"Excel Schema Warning:\n - {formatted_warnings}"
-            )
+            param_xlsx.setWarningMessage(f"Excel Schema Warning:\n - {formatted_warnings}")
 
     def execute(self, parameters, messages):
         if not logger.handlers and not logging.getLogger().handlers:
@@ -372,9 +361,7 @@ class ImportBioMonDEPExcel:
         logger.info(
             f"Starting Biological Monitoring data import [{mode_str}] for {len(file_list)} file(s)."
         )
-        arcpy.SetProgressor(
-            "step", "Validating Excel schema(s) and initializing...", 0, 6, 1
-        )
+        arcpy.SetProgressor("step", "Validating Excel schema(s) and initializing...", 0, 6, 1)
 
         all_schema_errors = []
         all_schema_warnings = []
@@ -509,19 +496,14 @@ class ImportBioMonDEPExcel:
 
                 pc_cols = {
                     r[1].upper()
-                    for r in con.execute(
-                        "PRAGMA table_info('_stg_physchem')"
-                    ).fetchall()
+                    for r in con.execute("PRAGMA table_info('_stg_physchem')").fetchall()
                 }
                 rhab_cols = {
-                    r[1].upper()
-                    for r in con.execute("PRAGMA table_info('_stg_rhab')").fetchall()
+                    r[1].upper() for r in con.execute("PRAGMA table_info('_stg_rhab')").fetchall()
                 }
 
                 pc_mon_type_expr = (
-                    "TRIM(MON_TYPE::VARCHAR)"
-                    if "MON_TYPE" in pc_cols
-                    else "CAST(NULL AS VARCHAR)"
+                    "TRIM(MON_TYPE::VARCHAR)" if "MON_TYPE" in pc_cols else "CAST(NULL AS VARCHAR)"
                 )
                 rhab_mon_type_expr = (
                     "TRIM(MON_TYPE::VARCHAR)"
@@ -1140,9 +1122,7 @@ class ImportBioMonDEPExcel:
                         token,
                         False,
                     )
-                logger.info(
-                    "Biological Monitoring Excel import completed successfully."
-                )
+                logger.info("Biological Monitoring Excel import completed successfully.")
             else:
                 preview_outputs = []
                 exclude_cols = {"x", "y", "row_num"}
@@ -1269,13 +1249,9 @@ class ImportBioMonDEPExcel:
                             return "0 errors/warnings"
                         parts = []
                         if err_cnt > 0:
-                            parts.append(
-                                f"{err_cnt} error{'s' if err_cnt != 1 else ''}"
-                            )
+                            parts.append(f"{err_cnt} error{'s' if err_cnt != 1 else ''}")
                         if warn_cnt > 0:
-                            parts.append(
-                                f"{warn_cnt} warning{'s' if warn_cnt != 1 else ''}"
-                            )
+                            parts.append(f"{warn_cnt} warning{'s' if warn_cnt != 1 else ''}")
                         return ", ".join(parts)
 
                     if not (

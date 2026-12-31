@@ -47,9 +47,7 @@ def classify_error(exc: Exception) -> tuple[str, str, int, str]:
         status = "NOT_FOUND"
         err_type = "Not Found"
         code = code or 404
-    elif (
-        code == 500 or "not started" in msg_lower or "service not started" in msg_lower
-    ):
+    elif code == 500 or "not started" in msg_lower or "service not started" in msg_lower:
         status = "SERVICE_NOT_STARTED"
         err_type = "Server Error"
         code = code or 500
@@ -97,8 +95,8 @@ def is_user_admin(gis: GIS) -> bool:
         urole = str(uprops.get("role", "")).lower()
         if "admin" in urole:
             return True
-    except Exception:
-        pass
+    except (AttributeError, RuntimeError, TypeError, OSError) as exc:
+        logger.debug("Could not determine administrator status: %s", exc)
     return False
 
 
@@ -106,26 +104,21 @@ def is_feature_layer_view(item) -> bool:
     try:
         tks = getattr(item, "typeKeywords", []) or []
         tks_lower = [str(tk).lower() for tk in tks]
-        if (
-            "view service" in tks_lower
-            or "service view" in tks_lower
-            or "view" in tks_lower
-        ):
+        if "view service" in tks_lower or "service view" in tks_lower or "view" in tks_lower:
             return True
         props = getattr(item, "properties", {}) or {}
         if props.get("isView") is True or props.get("is_view") is True:
             return True
-    except Exception:
-        pass
+    except (AttributeError, RuntimeError, TypeError, OSError) as exc:
+        logger.debug("Could not inspect feature-layer view metadata: %s", exc)
     return False
 
 
 def is_external_or_utility_service(gis: GIS, item: Any, resource: Any) -> bool:
     try:
         urls_to_check = []
-        if item:
-            if hasattr(item, "url") and item.url:
-                urls_to_check.append(str(item.url))
+        if item and hasattr(item, "url") and item.url:
+            urls_to_check.append(str(item.url))
         if resource:
             if hasattr(resource, "url") and resource.url:
                 urls_to_check.append(str(resource.url))
@@ -149,14 +142,13 @@ def is_external_or_utility_service(gis: GIS, item: Any, resource: Any) -> bool:
             if gis_props:
                 if hasattr(gis_props, "id"):
                     org_id = getattr(gis_props, "id", None)
-                elif isinstance(gis_props, dict):
+                elif isinstance(gis_props, dict) or hasattr(gis_props, "get"):
                     org_id = gis_props.get("id") or gis_props.get("orgId")
-                elif hasattr(gis_props, "get"):
-                    org_id = gis_props.get("id") or gis_props.get("orgId")
-        except Exception:
-            pass
+        except (AttributeError, RuntimeError, TypeError, OSError) as exc:
+            logger.debug("Could not inspect GIS organization metadata: %s", exc)
 
         from urllib.parse import urlparse
+
         portal_parsed = urlparse(portal_url)
         portal_netloc = portal_parsed.netloc.lower()
 
@@ -168,14 +160,12 @@ def is_external_or_utility_service(gis: GIS, item: Any, resource: Any) -> bool:
             for sp in service_parsed_list:
                 if sp.netloc and portal_netloc and sp.netloc.lower() != portal_netloc:
                     return True
-    except Exception:
-        pass
+    except (AttributeError, RuntimeError, TypeError, ValueError, OSError) as exc:
+        logger.debug("Could not determine whether service is external: %s", exc)
     return False
 
 
-def determine_edit_permission(
-    gis: GIS, item: Any, resource: Any
-) -> tuple[str, str, str]:
+def determine_edit_permission(gis: GIS, item: Any, resource: Any) -> tuple[str, str, str]:
     admin_mode = is_user_admin(gis)
     try:
         if is_external_or_utility_service(gis, item, resource):
@@ -200,7 +190,11 @@ def determine_edit_permission(
 
         adv_caps = getattr(resource, "properties", {}).get("advancedEditingCapabilities", {}) or {}
         supports_async_apply = adv_caps.get("supportsAsyncApplyEdits") is True
-        supports_apply = getattr(resource, "properties", {}).get("supportsApplyEdits") is True or adv_caps.get("supportsApplyEdits") is True or "applyedits" in caps_lower
+        supports_apply = (
+            getattr(resource, "properties", {}).get("supportsApplyEdits") is True
+            or adv_caps.get("supportsApplyEdits") is True
+            or "applyedits" in caps_lower
+        )
 
         supports_any_edits = has_standard_edit or supports_async_apply or supports_apply
 
@@ -229,15 +223,15 @@ def determine_edit_permission(
             "READ_ONLY",
             "Layer capabilities do not include update/editing and do not support apply edits.",
         )
-    except Exception as e:
+    except (AttributeError, KeyError, TypeError, RuntimeError, ValueError, OSError) as exc:
         if admin_mode:
             return (
                 "Yes",
                 "ADMIN_OVERRIDE",
-                f"Administrator override despite permission check error: {str(e)[:30]}",
+                f"Administrator override despite permission check error: {str(exc)[:30]}",
             )
-        logger.debug(f"Could not determine edit permission: {e}")
-        return "Unknown", "UNKNOWN", f"Could not determine permissions: {str(e)[:50]}"
+        logger.debug("Could not determine edit permission: %s", exc)
+        return "Unknown", "UNKNOWN", f"Could not determine permissions: {str(exc)[:50]}"
 
 
 def iter_feature_services(gis: GIS, config: BatchValueReplaceConfig):
@@ -248,9 +242,7 @@ def iter_feature_services(gis: GIS, config: BatchValueReplaceConfig):
         query_parts.append(f"id:{config.item_id}")
 
     query_str = " AND ".join(query_parts) if query_parts else ""
-    max_items = (
-        config.discovery_item_limit if config.discovery_item_limit is not None else 1000
-    )
+    max_items = config.discovery_item_limit if config.discovery_item_limit is not None else 1000
 
     try:
         logger.info(
@@ -264,31 +256,43 @@ def iter_feature_services(gis: GIS, config: BatchValueReplaceConfig):
             sort_order="asc",
         )
         if items:
-            for item in items:
-                yield item
-    except Exception as e:
-        logger.warning(f"Error searching portal items: {e}")
+            ordered_items = sorted(
+                items,
+                key=lambda item: (
+                    str(getattr(item, "title", "")).lower(),
+                    str(getattr(item, "id", "")),
+                ),
+            )
+            yield from ordered_items
+    except (AttributeError, RuntimeError, TypeError, ValueError, OSError) as exc:
+        logger.warning("Error searching portal items: %s", exc)
 
 
 def get_layers_and_tables(item) -> list[tuple[Any, str, int]]:
     resources = []
     try:
         layers = getattr(item, "layers", []) or []
-        for l in layers:
-            lid = getattr(l, "properties", {}).get("id", 0)
-            resources.append((l, "Feature Layer", lid))
-    except Exception as e:
-        logger.debug(f"Could not get layers: {e}")
+        for layer in layers:
+            lid = getattr(layer, "properties", {}).get("id", 0)
+            resources.append((layer, "Feature Layer", lid))
+    except (AttributeError, RuntimeError, TypeError, OSError) as exc:
+        logger.debug("Could not get layers: %s", exc)
 
     try:
         tables = getattr(item, "tables", []) or []
         for t in tables:
             tid = getattr(t, "properties", {}).get("id", 0)
             resources.append((t, "Table", tid))
-    except Exception as e:
-        logger.debug(f"Could not get tables: {e}")
+    except (AttributeError, RuntimeError, TypeError, OSError) as exc:
+        logger.debug("Could not get tables: %s", exc)
 
-    return resources
+    return sorted(
+        resources,
+        key=lambda resource: (
+            str(resource[1]).lower(),
+            str(resource[2]),
+        ),
+    )
 
 
 def find_field(resource, requested_name: str) -> tuple[bool, str]:
@@ -298,8 +302,8 @@ def find_field(resource, requested_name: str) -> tuple[bool, str]:
             fname = f.get("name", "")
             if fname.lower() == requested_name.lower():
                 return True, fname
-    except Exception as e:
-        logger.debug(f"Error inspecting fields: {e}")
+    except (AttributeError, RuntimeError, TypeError, OSError) as exc:
+        logger.debug("Error inspecting fields: %s", exc)
     return False, requested_name
 
 
@@ -320,10 +324,14 @@ def discover_candidates_and_broken(
             message_handler.warning(msg)
 
     items = list(iter_feature_services(gis, config))
-    if (
-        config.discovery_item_limit is not None
-        and len(items) > config.discovery_item_limit
-    ):
+    items = sorted(
+        items,
+        key=lambda item: (
+            str(getattr(item, "title", "")).lower(),
+            str(getattr(item, "id", "")),
+        ),
+    )
+    if config.discovery_item_limit is not None and len(items) > config.discovery_item_limit:
         items = items[: config.discovery_item_limit]
         stop_reason = "DISCOVERY_ITEM_LIMIT_REACHED"
 
@@ -389,16 +397,12 @@ def discover_candidates_and_broken(
                     if found:
                         actual_matched_fields.append(actual_f)
 
-                can_edit, perm_status, perm_reason = determine_edit_permission(
-                    gis, item, res
-                )
+                can_edit, perm_status, perm_reason = determine_edit_permission(gis, item, res)
                 editing_supported = (
                     "Yes"
                     if "Yes" in can_edit
                     or "update"
-                    in str(
-                        getattr(res, "properties", {}).get("capabilities", "")
-                    ).lower()
+                    in str(getattr(res, "properties", {}).get("capabilities", "")).lower()
                     else "No"
                 )
 
@@ -452,8 +456,7 @@ def discover_candidates_and_broken(
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=8) as executor:
         futures = [
-            executor.submit(process_item, idx, item)
-            for idx, item in enumerate(items, start=1)
+            executor.submit(process_item, idx, item) for idx, item in enumerate(items, start=1)
         ]
         for future in concurrent.futures.as_completed(futures):
             try:
@@ -473,6 +476,28 @@ def discover_candidates_and_broken(
                 logger.debug(f"Error in item discovery worker: {e}")
 
     discovery_complete = "Yes" if stop_reason == "PORTAL_EXHAUSTED" else "No"
+    candidates.sort(
+        key=lambda candidate: (
+            str(candidate["item_title"]).lower(),
+            str(candidate["item_id"]),
+            str(candidate["layer_name"]).lower(),
+            str(candidate["layer_id"]),
+        )
+    )
+    non_candidates.sort(
+        key=lambda candidate: (
+            str(candidate["item_title"]).lower(),
+            str(candidate["item_id"]),
+            str(candidate["layer_name"]).lower(),
+            str(candidate["layer_id"]),
+        )
+    )
+    broken_resources.sort(
+        key=lambda broken: (
+            int(broken["Discovery Sequence"]) if str(broken["Discovery Sequence"]).isdigit() else 0,
+            str(broken["Layer/Table ID"]),
+        )
+    )
     return (
         candidates,
         non_candidates,

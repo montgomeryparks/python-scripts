@@ -286,7 +286,16 @@ SAMPLEABLE_LABEL_TO_CODE = {
 }
 
 SAMPLE_STATUS_BY_VISIT_TYPE = {
-    "BIB": {"Planned", "Collected", "Subsampled", "Prelim ID", "Final ID", "Entered", "Reviewed", "Approved"},
+    "BIB": {
+        "Planned",
+        "Collected",
+        "Subsampled",
+        "Prelim ID",
+        "Final ID",
+        "Entered",
+        "Reviewed",
+        "Approved",
+    },
     "BIF": {"Planned", "Collected", "Entered", "Reviewed", "Approved"},
     "HAB": {"Planned", "Collected", "Entered", "Reviewed", "Approved"},
 }
@@ -332,9 +341,7 @@ def is_valid_sample_status(visit_type: str, sample_status) -> bool:
     allowed = SAMPLE_STATUS_BY_VISIT_TYPE.get(str(visit_type).strip().upper())
     if allowed is None:
         return True
-    return str(sample_status).strip().casefold() in {
-        value.casefold() for value in allowed
-    }
+    return str(sample_status).strip().casefold() in {value.casefold() for value in allowed}
 
 
 PRESENCE_VALUES = {"A", "P", "E"}
@@ -532,8 +539,7 @@ def validate_visits_excel_schema(xlsx_path: str) -> tuple[list[str], list[str]]:
 
     if missing_fields:
         errors.append(
-            f"[{file_name}] Visits sheet is missing required field(s): "
-            f"{', '.join(missing_fields)}"
+            f"[{file_name}] Visits sheet is missing required field(s): {', '.join(missing_fields)}"
         )
     if extraneous_fields:
         errors.append(
@@ -671,15 +677,11 @@ def _get_imported_fields(
     for field in SURVEY_FORM_FIELD_ORDER:
         flag = _import_field_flag(field)
         if flag not in {
-            str(row[1])
-            for row in con.execute(
-                f"PRAGMA table_info('{table}')"
-            ).fetchall()
+            str(row[1]) for row in con.execute(f"PRAGMA table_info('{table}')").fetchall()
         }:
             continue
         count = con.execute(
-            f"SELECT COUNT(*) FROM {table} "
-            f"WHERE ({where_clause}) AND \"{flag}\""
+            f'SELECT COUNT(*) FROM {table} WHERE ({where_clause}) AND "{flag}"'
         ).fetchone()
         if count and count[0] > 0:
             imported.append(field)
@@ -746,7 +748,7 @@ def _strip_unimported_visit_attributes(
     df: pd.DataFrame,
 ) -> list[dict]:
     """Remove omitted optional fields from each applyEdits feature."""
-    for feature, (_, row) in zip(features, df.iterrows()):
+    for feature, (_, row) in zip(features, df.iterrows(), strict=True):
         attributes = feature.get("attributes", {})
         for field in SURVEY_FORM_FIELD_ORDER:
             flag = _import_field_flag(field)
@@ -826,9 +828,7 @@ class ImportVisits:
                 "Excel Schema Validation Failed:\n - " + "\n - ".join(errors)
             )
         elif warnings:
-            param_xlsx.setWarningMessage(
-                "Excel Schema Warning:\n - " + "\n - ".join(warnings)
-            )
+            param_xlsx.setWarningMessage("Excel Schema Warning:\n - " + "\n - ".join(warnings))
 
     def execute(self, parameters, messages):
         if not logger.handlers and not logging.getLogger().handlers:
@@ -910,15 +910,11 @@ class ImportVisits:
                     raw_columns.append(f'"{field}" TIMESTAMP')
                 else:
                     raw_columns.append(f'"{field}" VARCHAR')
-                raw_columns.append(
-                    f'"{_import_field_flag(field)}" BOOLEAN'
-                )
+                raw_columns.append(f'"{_import_field_flag(field)}" BOOLEAN')
             _execute_duckdb(
                 con,
                 "creating the raw Visits table",
-                "CREATE OR REPLACE TABLE raw_visits ("
-                + ", ".join(raw_columns)
-                + ");",
+                "CREATE OR REPLACE TABLE raw_visits (" + ", ".join(raw_columns) + ");",
             )
 
             arcpy.SetProgressorPosition(3)
@@ -979,10 +975,8 @@ class ImportVisits:
                 ]
                 for field in sorted(ALLOWED_FIELDS - set(REQUIRED_FIELDS)):
                     if field not in stg_columns:
-                        select_items.append(f"NULL AS \"{field}\"")
-                        select_items.append(
-                            f"FALSE AS \"{_import_field_flag(field)}\""
-                        )
+                        select_items.append(f'NULL AS "{field}"')
+                        select_items.append(f'FALSE AS "{_import_field_flag(field)}"')
                     elif field == "SAMPLEABLE":
                         sampleable_cases = "\n".join(
                             f"WHEN LOWER(TRIM(\"SAMPLEABLE\"::VARCHAR)) = '{label.replace(chr(39), chr(39) * 2)}' "
@@ -992,11 +986,9 @@ class ImportVisits:
                         select_items.append(
                             "CASE "
                             + sampleable_cases
-                            + " ELSE NULLIF(TRIM(\"SAMPLEABLE\"::VARCHAR), '') END AS \"SAMPLEABLE\""
+                            + ' ELSE NULLIF(TRIM("SAMPLEABLE"::VARCHAR), \'\') END AS "SAMPLEABLE"'
                         )
-                        select_items.append(
-                            f"TRUE AS \"{_import_field_flag(field)}\""
-                        )
+                        select_items.append(f'TRUE AS "{_import_field_flag(field)}"')
                     elif field in INTEGER_FIELDS:
                         select_items.append(
                             "TRY_CAST(NULLIF(TRIM("
@@ -1004,9 +996,7 @@ class ImportVisits:
                             + "::VARCHAR), '') AS INTEGER) AS "
                             + _quote_sql_identifier(field)
                         )
-                        select_items.append(
-                            f"TRUE AS \"{_import_field_flag(field)}\""
-                        )
+                        select_items.append(f'TRUE AS "{_import_field_flag(field)}"')
                     elif field in FLOAT_FIELDS:
                         select_items.append(
                             "TRY_CAST(NULLIF(TRIM("
@@ -1014,9 +1004,7 @@ class ImportVisits:
                             + "::VARCHAR), '') AS DOUBLE) AS "
                             + _quote_sql_identifier(field)
                         )
-                        select_items.append(
-                            f"TRUE AS \"{_import_field_flag(field)}\""
-                        )
+                        select_items.append(f'TRUE AS "{_import_field_flag(field)}"')
                     elif field in DATETIME_FIELDS:
                         select_items.append(
                             "TRY_CAST(NULLIF(TRIM("
@@ -1024,9 +1012,7 @@ class ImportVisits:
                             + "::VARCHAR), '') AS TIMESTAMP) AS "
                             + _quote_sql_identifier(field)
                         )
-                        select_items.append(
-                            f"TRUE AS \"{_import_field_flag(field)}\""
-                        )
+                        select_items.append(f'TRUE AS "{_import_field_flag(field)}"')
                     else:
                         select_items.append(
                             "NULLIF(TRIM("
@@ -1034,9 +1020,7 @@ class ImportVisits:
                             + "::VARCHAR), '') AS "
                             + _quote_sql_identifier(field)
                         )
-                        select_items.append(
-                            f"TRUE AS \"{_import_field_flag(field)}\""
-                        )
+                        select_items.append(f'TRUE AS "{_import_field_flag(field)}"')
 
                 _execute_duckdb(
                     con,
@@ -1055,7 +1039,9 @@ class ImportVisits:
                     CREATE OR REPLACE TABLE visits AS
                     SELECT
                         r.* EXCLUDE (DATA_NOTES)
-                        , """ + bulk_upload_data_notes_sql() + """ AS DATA_NOTES
+                        , """
+                + bulk_upload_data_notes_sql()
+                + """ AS DATA_NOTES
                         , ve.GlobalID
                         , COALESCE(ve.geom, s.geom) AS GEOM
                         , ST_X(COALESCE(ve.geom, s.geom)) AS x
@@ -1185,8 +1171,7 @@ class ImportVisits:
 
             for field, allowed_values in CHOICE_FIELDS.items():
                 escaped_values = ", ".join(
-                    "'" + str(value).replace("'", "''") + "'"
-                    for value in sorted(allowed_values)
+                    "'" + str(value).replace("'", "''") + "'" for value in sorted(allowed_values)
                 )
                 _execute_duckdb(
                     con,
@@ -1488,10 +1473,7 @@ class ImportVisits:
             logger.error(f"Execution Error encountered: {exc}")
             arcpy.AddError(f"Import failed: {exc}")
         except Exception as exc:  # noqa: BLE001
-            logger.error(
-                f"Unexpected Execution Error encountered: {exc}\n"
-                f"{traceback.format_exc()}"
-            )
+            logger.error(f"Unexpected Execution Error encountered: {exc}\n{traceback.format_exc()}")
             arcpy.AddError(f"Import failed: {exc}")
 
     def postExecute(self, parameters):

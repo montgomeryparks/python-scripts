@@ -33,10 +33,14 @@ This repository operates similarly to a web bundler for the ArcGIS toolboxes, wh
     │   │       └── tool_export.py # Another independent tool class
     │   └── utils/                 # Shared helper logic (math, parsing, API calls)
     │       └── data_conversion.py # Dynamically injected only into .pyt files that import it
-    ├── tests/                     # PyTest integration tests using a dummy geodatabase
+    ├── tests/
+    │   ├── toolboxes/             # Tests grouped by the matching src/toolboxes folder
+    ├── packages/
+    │   └── arcgis_pyt_packager/   # Independent, locally packaged AST/.pyt build library
     ├── .vscode/                   # Pre-configured VS Code tasks for Conda and building
-    ├── build_toolboxes.py         # The Python AST bundler script
-    ├── requirements.txt           # Development dependencies (pytest, ruff, etc.)
+    ├── build_toolboxes.py         # Repository entry point for the local packager
+    ├── pyproject.toml             # uv workspace, pytest, coverage, and Ruff configuration
+    ├── uv.lock                    # Locked core/development dependencies
     └── .gitignore                 # Keeps compiled artifacts (dist/) out of version control
 
 ### How the Build Process Works
@@ -53,54 +57,46 @@ The build script functions as a smart, module-level tree-shaker. When `build_too
 
 ---
 
-## 🛠️ The Helpers Directory
-
-The `helpers/` directory contains standalone, version-controlled Python scripts that are **not** bundled into the `.pyt` toolboxes. These are typically administrative, deployment, or data engineering scripts used for infrastructure management.
-
-**Key Scripts:**
-
-* `FeatureService_Azure_Helper.py`: A utility designed to bridge ArcGIS Feature Services with Azure Synapse environments. By authenticating via the ArcGIS API for Python (`arcgis.gis.GIS`), it inspects live feature layers and dynamically generates the necessary configuration parameters and T-SQL.
-  * **Pipeline Configuration:** Generates Azure Function stage parameters for ingesting feature data into parquet formats.
-  * **Data Lake Architecture:** Programmatically writes the `CREATE EXTERNAL TABLE` T-SQL syntax for the Bronze layer and the corresponding stored procedures (`USP_S_GIS_...`) for the Silver layer of the logical data warehouse, automatically mapping Esri field types to SQL Server data types.
-
----
-
 ## 💻 Local Development & VS Code Tasks
 
-Because `arcpy` requires the proprietary Esri Conda environment, this repository uses pre-configured VS Code tasks to automate environment cloning and dependency management without requiring manual terminal commands.
+Because `arcpy` requires ArcGIS Pro, the default development workflow does not import or depend on it. Use a normal uv environment for source development and tests, and use a separate cloned ArcGIS Conda environment only for ArcGIS integration.
 
-### 1. Initial Setup (First Time Only)
+### Core Development Environment
 
-To clone the default ArcGIS Pro environment for safe development and testing:
+```powershell
+uv sync --group dev
+uv run pytest tests/
+uv run ruff check .
+uv run python build_toolboxes.py
+```
 
-* Open the VS Code Command Palette (`Ctrl+Shift+P` on Windows).
-* Select **Tasks: Run Task**.
-* Choose **`1. Setup: Clone ArcGIS Pro Env`**.
-* *Note: This creates an environment named `da_env`. Ensure the VS Code Python Interpreter is set to this environment.*
+This environment uses `.python-version`, `pyproject.toml`, and `uv.lock`. Unit tests replace `arcpy` and `arcgis.gis` with test adapters unless `ARCGIS_INTEGRATION=1` is set explicitly.
 
-### 2. Sync Dependencies
+### ArcGIS Pro Integration Environment
 
-To install formatting and testing tools (`pytest`, `ruff`) into the Conda environment:
+To create or verify the integration clone without modifying the default `arcgispro-py3` environment:
 
-* Run task: **`2. Sync: Install Requirements`**.
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/bootstrap_arcgis.ps1 -EnvironmentName python-scripts
+```
 
-### 3. Build the Toolboxes
+The bootstrap script clones `arcgispro-py3` only when `python-scripts` does not already exist and installs pytest/Ruff development tools into the clone. Recreate the clone intentionally after an ArcGIS Pro update.
 
-To compile `.py` files into `.pyt` files locally for testing in ArcGIS Pro:
+### VS Code Tasks
 
-* Press **`Ctrl+Shift+B`** (or Run Task -> **`3. Build: Compile PYT`**).
-* Compiled `.pyt` artifacts will be located in the newly created `dist/` folder.
+* **Setup: Core .venv** creates the uv development environment.
+* **Setup: ArcGIS Integration** creates or verifies the dedicated ArcGIS integration clone.
+* **Recreate: ArcGIS Integration** removes and recreates the clone after an ArcGIS Pro update.
+* **Build: Compile PYT** assembles standalone `.pyt` files.
+* **Test: Pytest** prompts for pytest arguments so contributors can select unit, toolbox, utility, integration, or marker-specific runs.
+* **Check: Format and Lint** runs the repository format check and Ruff lint.
 
-### 4. Run Tests
-
-To execute the PyTest integration suite:
-
-* Run task: **`4. Test: Run PyTest`**.
+Compiled `.pyt` artifacts are written to `dist/` and should not be edited manually.
 
 ---
 
 ## ☁️ Automated Cloud Builds (Continuous Integration)
 
-This repository uses a **GitHub Action** to automate releases.
+This repository uses a **GitHub Action** to validate pull requests and publish releases.
 
-Whenever code is pushed or merged into the `main` branch, a GitHub server automatically runs the `build_toolboxes.py` script. The resulting `.pyt` files are immediately packaged and attached to the repository's **Releases** page.
+Pull requests run tests with a 30 percent coverage floor, repository formatting/lint checks, AST assembly, and `.pyt` syntax compilation. Pushes to `main` run the same validation and publish checksummed `.pyt` artifacts to a tagged release.

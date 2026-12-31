@@ -1,3 +1,4 @@
+import contextlib
 import gc
 
 import arcpy
@@ -14,7 +15,7 @@ from src.utils.constants import (
 from src.utils.data_conversion import _norm, featureclass_to_df, featureservice_to_df
 
 
-class UpdateGeographicFields(object):
+class UpdateGeographicFields:
     def __init__(self):
         self.label = "Update Park, Location, and Management Fields"
         self.description = "Updates the specified target text fields for the input layer(s) using an in-memory DuckDB spatial engine."
@@ -99,7 +100,9 @@ class UpdateGeographicFields(object):
             parameterType="Optional",
             direction="Input",
         )
-        param_def_query.description = "Optionally limit the update to only the features that match this SQL definition query."
+        param_def_query.description = (
+            "Optionally limit the update to only the features that match this SQL definition query."
+        )
         params.append(param_def_query)
 
         return params
@@ -149,9 +152,7 @@ class UpdateGeographicFields(object):
             if target_field:
                 arcpy.AddMessage(f"{internal_name}: Will map to field '{target_field}'")
             else:
-                arcpy.AddMessage(
-                    f"{internal_name}: Blank parameter. Field will NOT be calculated."
-                )
+                arcpy.AddMessage(f"{internal_name}: Blank parameter. Field will NOT be calculated.")
         arcpy.AddMessage("---------------------")
 
         def_query = parameters[8].valueAsText if parameters[8].value else ""
@@ -198,9 +199,7 @@ class UpdateGeographicFields(object):
             )
             df_locs = _norm(df_locs, ["PL_NAME", "PL_CODE"])
 
-        if any(
-            [global_update_map.get("MGMT_AREA"), global_update_map.get("MGMT_REGION")]
-        ):
+        if any([global_update_map.get("MGMT_AREA"), global_update_map.get("MGMT_REGION")]):
             arcpy.AddMessage("Fetch Management Boundaries...")
             df_mgmt = featureservice_to_df(
                 url=URL_MGMT_BOUNDARIES,
@@ -264,9 +263,7 @@ class UpdateGeographicFields(object):
 
             # Ensure the provided target fields actually exist in this specific layer's schema
             arcpy.AddMessage("Step 1: Check existing fields...")
-            existing_fields = {
-                f.name.lower(): f.name for f in arcpy.ListFields(in_layer)
-            }
+            existing_fields = {f.name.lower(): f.name for f in arcpy.ListFields(in_layer)}
 
             valid_updates = {}
             for src_attr, dest_field in active_updates.items():
@@ -279,17 +276,13 @@ class UpdateGeographicFields(object):
                     valid_updates[src_attr] = existing_fields[dest_field.lower()]
 
             if not valid_updates:
-                arcpy.AddWarning(
-                    "No valid fields remain to update for this layer. Skipping."
-                )
+                arcpy.AddWarning("No valid fields remain to update for this layer. Skipping.")
                 return
 
             # Load input layer -> Pandas DataFrame
             arcpy.AddMessage("Step 2: Load input layer...")
             try:
-                df_in = featureclass_to_df(
-                    in_layer, out_sr=2248, where_clause=def_query
-                )
+                df_in = featureclass_to_df(in_layer, out_sr=2248, where_clause=def_query)
             except Exception as e:
                 arcpy.AddWarning(
                     f"Invalid definition query or failed to read layer: {e}. Skipping."
@@ -459,9 +452,7 @@ class UpdateGeographicFields(object):
             if need_trails:
                 joins.append("INNER JOIN trail_nearest tn ON b.OBJECTID = tn.OBJECTID")
 
-            full_query = (
-                cte_string + "\n" + "\n".join(selects) + "\n" + "\n".join(joins)
-            )
+            full_query = cte_string + "\n" + "\n".join(selects) + "\n" + "\n".join(joins)
 
             # Execute DuckDB query and return to Pandas DataFrame
             df_out = con.execute(full_query).df()
@@ -469,7 +460,7 @@ class UpdateGeographicFields(object):
 
             # Map results to dict for cursor
             update_map = {}
-            for index, row in df_out.iterrows():
+            for _index, row in df_out.iterrows():
                 oid = row["OBJECTID"]
                 update_map[oid] = row.to_dict()
 
@@ -481,7 +472,9 @@ class UpdateGeographicFields(object):
             valid_where = def_query if def_query else None
 
             with arcpy.da.UpdateCursor(
-                in_layer, cursor_fields, where_clause=valid_where
+                in_layer,
+                cursor_fields,
+                where_clause=valid_where,
             ) as cur:
                 for row in cur:
                     oid = row[0]
@@ -490,26 +483,17 @@ class UpdateGeographicFields(object):
                         new_row = [oid]
 
                         # Read from the DuckDB output (src_attr) and write to Cursor
-                        for src_attr, dest_field in valid_updates.items():
+                        for src_attr in valid_updates:
                             val = vals.get(src_attr)
                             new_row.append(None if pd.isna(val) else val)
 
                         cur.updateRow(new_row)
 
-            # Safely destroy cursor references
-            try:
-                del row
-            except NameError:
-                pass
-            del cur
-
         finally:
             arcpy.AddMessage("Cleaning up memory and releasing locks...")
 
-            try:
+            with contextlib.suppress(Exception):
                 con.close()
-            except Exception:
-                pass
 
             # Delete variables to free up physical RAM
             try:

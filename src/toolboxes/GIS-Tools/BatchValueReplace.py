@@ -3,21 +3,10 @@ from pathlib import Path
 import arcpy
 import urllib3
 
-from src.utils.auth import get_portal_token
 from src.utils.batch_value_replace import BatchValueReplaceConfig, run_scan, run_update
+from src.utils.message_handler import ArcPyMessageHandler
 
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
-
-
-class ArcPyMessageHandler:
-    def info(self, message):
-        arcpy.AddMessage(message)
-
-    def warning(self, message):
-        arcpy.AddWarning(message)
-
-    def error(self, message):
-        arcpy.AddError(message)
 
 
 class BatchValueReplace:
@@ -180,10 +169,10 @@ class BatchValueReplace:
     def updateParameters(self, parameters):
         mode = parameters[0].valueAsText
         if mode == "Update":
+            parameters[10].enabled = True
             parameters[11].enabled = True
-            parameters[10].enabled = True
-            parameters[10].enabled = True
         else:
+            parameters[10].enabled = False
             parameters[11].enabled = False
 
     def updateMessages(self, parameters):
@@ -195,38 +184,27 @@ class BatchValueReplace:
         disc_item_limit = parameters[7].value
         disc_page_size = parameters[8].value
 
-        if csv_path:
-            if not Path(csv_path).exists():
-                parameters[1].setErrorMessage(
-                    f"Crosswalk CSV file does not exist: {csv_path}"
-                )
+        if csv_path and not Path(csv_path).exists():
+            parameters[1].setErrorMessage(f"Crosswalk CSV file does not exist: {csv_path}")
 
         if output_path and not output_path.lower().endswith(".xlsx"):
             parameters[2].setErrorMessage("Output workbook must be an .xlsx file.")
 
         if mode == "Update" and not update_report:
-            parameters[11].setErrorMessage(
-                "Reviewed Update Workbook is required for Update mode."
-            )
+            parameters[11].setErrorMessage("Reviewed Update Workbook is required for Update mode.")
         elif mode == "Update" and update_report and not Path(update_report).exists():
             parameters[11].setErrorMessage(
                 f"Reviewed Update Workbook does not exist: {update_report}"
             )
 
         if cand_limit is not None and cand_limit < 1:
-            parameters[6].setErrorMessage(
-                "Candidate layer limit must be greater than zero."
-            )
+            parameters[6].setErrorMessage("Candidate layer limit must be greater than zero.")
 
         if disc_item_limit is not None and disc_item_limit < 1:
-            parameters[7].setErrorMessage(
-                "Discovery item limit must be greater than zero."
-            )
+            parameters[7].setErrorMessage("Discovery item limit must be greater than zero.")
 
         if disc_page_size is not None and disc_page_size < 1:
-            parameters[8].setErrorMessage(
-                "Discovery page size must be greater than zero."
-            )
+            parameters[8].setErrorMessage("Discovery page size must be greater than zero.")
 
     def execute(self, parameters, messages):
         mode = parameters[0].valueAsText.lower()
@@ -235,30 +213,14 @@ class BatchValueReplace:
         fields = parameters[3].valueAsText or "PARK_NAME,LOCATION_NAME"
         owner = parameters[4].valueAsText if parameters[4].valueAsText else None
         item_id = parameters[5].valueAsText if parameters[5].valueAsText else None
-        candidate_layer_limit = (
-            parameters[6].value if parameters[6].value is not None else None
-        )
-        discovery_item_limit = (
-            parameters[7].value if parameters[7].value is not None else None
-        )
-        discovery_page_size = (
-            int(parameters[8].value) if parameters[8].value is not None else 50
-        )
-        query_batch_size = (
-            int(parameters[9].value) if parameters[9].value is not None else 100
-        )
-        edit_batch_size = (
-            int(parameters[10].value) if parameters[10].value is not None else 100
-        )
-        update_report = (
-            Path(parameters[11].valueAsText) if parameters[11].valueAsText else None
-        )
-        exclude_tags = (
-            parameters[12].valueAsText if parameters[12].valueAsText else None
-        )
-        log_file = (
-            Path(parameters[13].valueAsText) if parameters[13].valueAsText else None
-        )
+        candidate_layer_limit = parameters[6].value if parameters[6].value is not None else None
+        discovery_item_limit = parameters[7].value if parameters[7].value is not None else None
+        discovery_page_size = int(parameters[8].value) if parameters[8].value is not None else 50
+        query_batch_size = int(parameters[9].value) if parameters[9].value is not None else 100
+        edit_batch_size = int(parameters[10].value) if parameters[10].value is not None else 100
+        update_report = Path(parameters[11].valueAsText) if parameters[11].valueAsText else None
+        exclude_tags = parameters[12].valueAsText if parameters[12].valueAsText else None
+        log_file = Path(parameters[13].valueAsText) if parameters[13].valueAsText else None
 
         config = BatchValueReplaceConfig(
             mode=mode,
@@ -280,10 +242,7 @@ class BatchValueReplace:
         handler = ArcPyMessageHandler()
 
         try:
-            if mode == "scan":
-                result = run_scan(config, handler)
-            else:
-                result = run_update(config, handler)
+            result = run_scan(config, handler) if mode == "scan" else run_update(config, handler)
 
             arcpy.AddMessage(f"Output workbook: {result.output_path}")
         except Exception as e:

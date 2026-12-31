@@ -1,7 +1,7 @@
 import arcpy
 
 
-class AddGeographicFields(object):
+class AddGeographicFields:
     def __init__(self):
         self.label = "Add Park, Location, and Management Fields"
         self.description = "Adds the specified standard text fields to the input layer(s) if they do not already exist."
@@ -155,7 +155,7 @@ class AddGeographicFields(object):
         return
 
 
-class BatchCalculateField(object):
+class BatchCalculateField:
     def __init__(self):
         self.label = "Batch Calculate Field"
         self.description = "Applies the exact same Calculate Field statement across multiple input feature layers. Skips layers that do not have the target field."
@@ -225,17 +225,13 @@ class BatchCalculateField(object):
         expression_type = parameters[3].valueAsText
         code_block = parameters[4].valueAsText if parameters[4].value else ""
 
-        arcpy.SetProgressor(
-            "step", "Initializing batch calculation...", 0, len(in_layers_raw), 1
-        )
+        arcpy.SetProgressor("step", "Initializing batch calculation...", 0, len(in_layers_raw), 1)
 
         for layer in in_layers_raw:
             layer_clean = layer.replace("'", "").strip()
 
             arcpy.AddMessage(f"Evaluating: {layer_clean}")
-            arcpy.SetProgressorLabel(
-                f"Checking for field '{field_name}' in {layer_clean}..."
-            )
+            arcpy.SetProgressorLabel(f"Checking for field '{field_name}' in {layer_clean}...")
 
             existing_fields = [f.name.lower() for f in arcpy.ListFields(layer_clean)]
 
@@ -247,9 +243,7 @@ class BatchCalculateField(object):
                 continue
 
             try:
-                arcpy.SetProgressorLabel(
-                    f"Calculating field '{field_name}' for {layer_clean}..."
-                )
+                arcpy.SetProgressorLabel(f"Calculating field '{field_name}' for {layer_clean}...")
 
                 arcpy.management.CalculateField(
                     in_table=layer_clean,
@@ -259,17 +253,13 @@ class BatchCalculateField(object):
                     code_block=code_block,
                 )
 
-                arcpy.AddMessage(
-                    f"  -> Successfully calculated '{field_name}' in {layer_clean}"
-                )
+                arcpy.AddMessage(f"  -> Successfully calculated '{field_name}' in {layer_clean}")
 
             except arcpy.ExecuteError:
                 arcpy.AddError(f"  -> Failed to calculate field for {layer_clean}.")
                 arcpy.AddError(arcpy.GetMessages(2))
             except Exception as e:
-                arcpy.AddError(
-                    f"  -> Failed to calculate field for {layer_clean}. Error: {str(e)}"
-                )
+                arcpy.AddError(f"  -> Failed to calculate field for {layer_clean}. Error: {str(e)}")
 
             arcpy.SetProgressorPosition()
 
